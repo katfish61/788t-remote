@@ -5,7 +5,9 @@
 #   sudo ./install.sh --hotspot PASS    also bring up a Wi-Fi hotspot (drops SSH over home Wi-Fi)
 #
 # Hotspot: NetworkManager connection "788T-AP", SSID "788T" (set HOTSPOT_SSID=... to
-# change it), 5 GHz channel 36, address 10.42.0.1 (NetworkManager's shared default).
+# change it), address 10.42.0.1 (NetworkManager's shared default). Band: 5 GHz channel 36
+# when the Wi-Fi can do it (Pi 4/5), otherwise 2.4 GHz channel 6 (Pi Zero 2 W, Pi 3B).
+# Force one with HOTSPOT_BAND=a (5 GHz) or HOTSPOT_BAND=bg (2.4 GHz).
 # Set the Pi's Wi-Fi country first (sudo raspi-config > Localisation > WLAN Country).
 # If the Pi already has a FreqOut hotspot ("FreqOutAP"), that one is reused as-is and
 # shared, so nothing about FreqOut changes.
@@ -14,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 apt-get update
-apt-get install -y python3-aiohttp python3-serial
+apt-get install -y python3-aiohttp python3-serial iw
 
 install -d /opt/788t-bridge/app
 install -m 755 bridge.py /opt/788t-bridge/
@@ -38,13 +40,19 @@ if [[ "${1:-}" == "--hotspot" ]]; then
     echo "Hotspot $CON already exists; reusing it."
   else
     PSK="${2:?give a Wi-Fi password, at least 8 characters}"
-    echo "Creating hotspot $CON (SSID $SSID, 5 GHz)."
+    BAND="${HOTSPOT_BAND:-}"
+    if [[ -z "$BAND" ]]; then
+      # 5 GHz only if the radio lists channel 36 (5180 MHz) as usable (needs the Wi-Fi country set).
+      if iw list 2>/dev/null | awk '/5180(\.0)? MHz/ && !/disabled|no IR/ {ok=1} END {exit !ok}'; then BAND=a; else BAND=bg; fi
+    fi
+    if [[ "$BAND" == "a" ]]; then CHAN=36; BAND_TXT="5 GHz"; else BAND=bg; CHAN=6; BAND_TXT="2.4 GHz"; fi
+    echo "Creating hotspot $CON (SSID $SSID, $BAND_TXT, channel $CHAN)."
     nmcli con add type wifi ifname wlan0 con-name "$CON" autoconnect yes ssid "$SSID" mode ap
     nmcli con modify "$CON" \
       802-11-wireless-security.key-mgmt wpa-psk \
       802-11-wireless-security.psk "$PSK" \
       ipv4.method shared \
-      802-11-wireless.band a 802-11-wireless.channel 36 \
+      802-11-wireless.band "$BAND" 802-11-wireless.channel "$CHAN" \
       connection.autoconnect-priority 100
   fi
   echo "Bringing the hotspot up. SSH over home Wi-Fi will drop now."

@@ -73,6 +73,7 @@ also open `docs/index.html` from a downloaded copy straight in Chrome, without i
 
 ## Install: Raspberry Pi Wi-Fi bridge (any phone or tablet)
 You need a Raspberry Pi 4 (or 5) with Raspberry Pi OS (Bookworm or later) and a USB-A to USB-B cable to the 788T.
+A **Pi Zero 2 W** should also work (not yet tested): see *Pi Zero 2 W* below.
 
 1. Copy the `pi/` folder to the Pi, e.g. `scp -r pi pi@raspberrypi.local:~/788t-bridge`.
 2. On the Pi:
@@ -81,8 +82,8 @@ You need a Raspberry Pi 4 (or 5) with Raspberry Pi OS (Bookworm or later) and a 
    cd ~/788t-bridge
    sudo ./install.sh --hotspot <wifi-password>
    ```
-   This installs the bridge (starts at boot) and creates a 5 GHz hotspot **"788T"** (set `HOTSPOT_SSID=...` to
-   rename it). Over SSH on home Wi-Fi, the connection drops when the hotspot comes up; that's expected.
+   This installs the bridge (starts at boot) and creates a hotspot **"788T"** (set `HOTSPOT_SSID=...` to
+   rename it): 5 GHz if the Pi's Wi-Fi can, otherwise 2.4 GHz (force with `HOTSPOT_BAND=a` or `HOTSPOT_BAND=bg`). Over SSH on home Wi-Fi, the connection drops when the hotspot comes up; that's expected.
 3. Plug the Pi into the 788T's **USB-B** port; on the 788T set **Connection Mode** to **USB/WaveAgent**.
 4. On the phone or tablet, join the **788T** Wi-Fi and open **http://10.42.0.1/**, then **Connect**.
    Add it to the home screen (Safari: Share → Add to Home Screen; Chrome: ⋮ → Install app).
@@ -90,6 +91,12 @@ You need a Raspberry Pi 4 (or 5) with Raspberry Pi OS (Bookworm or later) and a 
 Only one device controls the 788T at a time; a new connection takes over. iPad and iPhone need iOS 14.5 or later.
 On Android, add `http://10.42.0.1` to `chrome://flags` → *Insecure origins treated as secure* if you also want
 USB and offline use from the Pi-installed app.
+
+**Pi Zero 2 W** (untested; should work, the bridge is light):
+- Cable: plug into the Zero's micro-USB port marked **USB**, not **PWR**. Use a micro-USB OTG to USB-B cable, or
+  an OTG adapter plus a USB-A to USB-B cable. Power the Zero from its **PWR** port.
+- Its Wi-Fi is 2.4 GHz only. `install.sh` notices and makes a 2.4 GHz hotspot (channel 6).
+- The original single-core Pi Zero W will probably work but slowly; the plain Pi Zero (no Wi-Fi) can't.
 
 Updating the Pi later: copy the new `pi/` folder over and run `bash ~/788t-bridge/deploy.sh` (app files need no
 restart; the bridge restarts only when `bridge.py` changed).
