@@ -1,0 +1,30 @@
+menu "788T bridge"
+
+config BRIDGE_AP_SSID
+    string "Wi-Fi hotspot name"
+    default "788T Remote"
+
+config BRIDGE_AP_PASSWORD
+    string "Wi-Fi hotspot password (8+ characters, empty = open network)"
+    default "788tremote"
+
+config BRIDGE_AP_CHANNEL
+    int "Wi-Fi channel (1-13)"
+    range 1 13
+    default 6
+
+config BRIDGE_AP_IP
+    string "Hotspot address"
+    default "10.42.0.1"
+    help
+        Same as the FreqOut Pi by default, so a 788T Remote app installed from the Pi
+        also opens from the ESP32.
+
+config BRIDGE_VBUS_EN_GPIO
+    int "GPIO that switches on 5 V for the USB host port (-1 = none)"
+    range -1 48
+    default -1
+    help
+        Only for boards with a switched VBUS output. Driven high at start-up.
+
+endmenu

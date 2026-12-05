@@ -383,3 +383,14 @@ body.sdPersistent #srClose { display: none !important; }
   .rtHead, .rtRowHead { font-size: 2.6vh; }
   .soTop, .soLevel, .soOpen, .soSrc { font-size: 2.4vh; }
 }
+
+/* ============================================================== NOTCH / DYNAMIC ISLAND
+   The page uses viewport-fit=cover, so on notched iPhones in landscape the notch side covers the
+   content (on the right it hid the transport column). Keep everything inside the safe area.
+   The insets are 0 on devices without a notch and in portrait (left/right), so nothing else moves. */
+:root { --saL: env(safe-area-inset-left, 0px); --saR: env(safe-area-inset-right, 0px); --saB: env(safe-area-inset-bottom, 0px); }
+html body { padding-left: var(--saL); padding-right: var(--saR); box-sizing: border-box; }
+body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
+#fcWin, #foWin { left: calc(6px + var(--saL)); right: calc(var(--sdColW) + 1.4vw + var(--saR)); }
+.statusbar { padding-left: calc(var(--saL) + 0.5vw) !important; padding-right: calc(var(--saR) + 0.5vw) !important;
+  box-sizing: border-box; }

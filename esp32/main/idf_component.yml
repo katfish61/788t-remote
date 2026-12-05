@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=5.1,<6.0"
+  # USB host driver for CDC-ACM and vendor-specific serial chips (used here for the 788T's CP2102).
+  espressif/usb_host_cdc_acm: "^2.0.0"

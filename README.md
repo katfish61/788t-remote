@@ -6,7 +6,7 @@ nothing to install from an app store:
 - **Android tablet over USB:** plug the tablet into the 788T and use it as a wired remote (Chrome, WebUSB).
 - **Mac (or Windows / Linux PC) over USB:** plug the 788T into the computer and use Chrome or Edge (Web Serial).
 - **Any phone or tablet over Wi-Fi** (iPad, iPhone, Android) through a **Raspberry Pi** plugged into the 788T,
-  which makes its own Wi-Fi hotspot.
+  which makes its own Wi-Fi hotspot, or through an **ESP32-S3** board (cheaper, smaller, and powered by the 788T).
 
 Built on **Joe Origlieri's 788T Web Controller v18** (posted as jawharp on JWSoundGroup), whose page talks to the
 788T over C.Link. Joe's page is included unchanged in `original/`; `build.py` adds the tablet layout, the USB and
@@ -105,6 +105,11 @@ afterwards). Away from known networks it stays connected, and mobile data keeps 
 
 Updating the Pi later: copy the new `pi/` folder over and run `bash ~/788t-bridge/deploy.sh` (app files need no
 restart; the bridge restarts only when `bridge.py` changed).
+
+## Install: ESP32-S3 Wi-Fi bridge (any phone or tablet)
+A cheaper alternative to the Pi: an ESP32-S3 board (about £10–20) makes the **788T Remote** hotspot and serves the
+app at **http://10.42.0.1/**. It needs one solder joint, and the firmware is a single file you flash from Chrome
+with nothing to install. The 788T can power it from its KEYBD port. Steps: [`esp32/README.md`](esp32/README.md).
 
 ## Building from source
 ```
