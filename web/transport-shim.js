@@ -67,6 +67,49 @@
   // Generic port: wraps a backend {open(opts), write(u8), close(), setBreak(b)}
   // and gives it the SerialPort-shaped surface the app expects.
   // ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // Reconnect after the phone sleeps. iOS freezes the page and closes its WebSocket while the
+  // screen is off; the close arrives while hidden or just after waking. Only that case reconnects:
+  // a deliberate Disconnect keeps the socket open, and "another device took control" or the 788T
+  // being unplugged arrive with other reasons.
+  // ---------------------------------------------------------------------------
+  const Wake = {
+    hiddenAt: 0, visibleAt: Date.now(), pending: false, running: false,
+    asleepRecently() { return document.hidden || (this.hiddenAt > 0 && Date.now() - this.visibleAt < 5000); },
+    reconnectSoon() { this.pending = true; window.CL788_RECONNECTING = true; if (!document.hidden) this.run(); },
+    async run() {
+      if (this.running) return;
+      this.running = true; this.pending = false;
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const btn = () => document.getElementById("connectBtn");
+      const connected = () => !!(btn() && btn().classList.contains("connected"));
+      try {
+        await sleep(1500);  // let the app finish handling the lost link (and Wi-Fi settle after wake)
+        for (let attempt = 1; attempt <= 4 && !document.hidden; attempt++) {
+          if (!window.toggleConnection || !btn()) break;
+          try {
+            if (connected()) await window.toggleConnection();  // tidy up the faulted session first
+            await window.toggleConnection();                    // connect
+          } catch (e) { console.warn("[788T shim] reconnect attempt " + attempt + " failed:", e); }
+          if (connected()) { console.log("[788T shim] reconnected after sleep"); return; }
+          await sleep(2000);
+        }
+        const st = document.getElementById("statusText");
+        if (st && !connected()) st.textContent = "Connection lost while the phone slept. Tap CONNECT to reconnect.";
+      } catch (e) {
+        console.warn("[788T shim] reconnect after sleep failed:", e);
+      } finally {
+        this.running = false;
+        window.CL788_RECONNECTING = false;
+      }
+    },
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { Wake.hiddenAt = Date.now(); return; }
+    Wake.visibleAt = Date.now();
+    if (Wake.pending) Wake.run();
+  });
+
   class ShimPort extends EventTarget {
     constructor(backend) {
       super();
@@ -80,10 +123,14 @@
       };
       backend.onLost = (reason) => {
         console.warn("[788T shim] connection lost:", reason);
-        // Say so plainly (the status text pops up), instead of the app just looking stuck.
+        // The phone slept (iOS cuts the WebSocket): reconnect by itself on wake instead of asking.
+        const auto = backend instanceof WsBackend && reason === "bridge WebSocket closed" && Wake.asleepRecently();
+        if (auto) Wake.reconnectSoon();
+        // Otherwise say so plainly (the status text pops up), instead of the app just looking stuck.
         setTimeout(() => {
           const st = document.getElementById("statusText");
-          if (st) st.textContent = "Connection lost (" + reason + "). Tap CONNECT to reconnect.";
+          if (st) st.textContent = auto ? "Reconnecting after sleep…"
+                                        : "Connection lost (" + reason + "). Tap CONNECT to reconnect.";
         }, 600);
         try { this._ctrl && this._ctrl.error(new Error("Connection lost: " + reason)); } catch (_) {}
         this._ctrl = null;

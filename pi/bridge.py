@@ -24,9 +24,13 @@ connected device takes over, and the previous one is told it was "kicked".
 """
 import argparse
 import asyncio
+import ctypes
+import fcntl
 import glob
 import json
 import logging
+import os
+import struct
 import threading
 from pathlib import Path
 
@@ -44,6 +48,50 @@ def find_device(explicit=None):
                  sorted(glob.glob("/dev/serial/by-id/*")) or \
                  sorted(glob.glob("/dev/ttyUSB*"))
     return candidates[0] if candidates else None
+
+
+# The 788T talks at 112,500 baud, but Linux's cp210x driver rounds the CP2102's rate to its standard
+# table and actually sets 115,200 (2.4% fast). That mostly works, but now and then the 788T misreads a
+# byte and stops answering until the port is reopened (seen as arm/disarm failures). So after opening,
+# set the exact rate on the chip with the CP210x SET_BAUDRATE request through usbfs, as the ESP32 and the
+# Android (WebUSB) links do. Needs write access to the USB device node (udev rule from install.sh).
+class _UsbCtrl(ctypes.Structure):
+    _fields_ = [("bRequestType", ctypes.c_uint8), ("bRequest", ctypes.c_uint8), ("wValue", ctypes.c_uint16),
+                ("wIndex", ctypes.c_uint16), ("wLength", ctypes.c_uint16), ("timeout", ctypes.c_uint32),
+                ("data", ctypes.c_void_p)]
+
+
+_USBDEVFS_CONTROL = (3 << 30) | (ctypes.sizeof(_UsbCtrl) << 16) | (ord("U") << 8) | 0  # _IOWR('U', 0, ...)
+
+
+def _usb_node_for_tty(dev):
+    """/dev/ttyUSB0 (or a by-id link) -> /dev/bus/usb/BBB/DDD of the USB device it belongs to."""
+    d = os.path.realpath("/sys/class/tty/%s/device" % os.path.basename(os.path.realpath(dev)))
+    while d != "/" and not os.path.exists(os.path.join(d, "busnum")):
+        d = os.path.dirname(d)
+    if d == "/":
+        return None
+    read = lambda name: int(open(os.path.join(d, name)).read())
+    return "/dev/bus/usb/%03d/%03d" % (read("busnum"), read("devnum"))
+
+
+def set_exact_baud(dev, baud):
+    node = _usb_node_for_tty(dev)
+    if not node:
+        raise RuntimeError("USB device for %s not found" % dev)
+    fd = os.open(node, os.O_RDWR)
+    try:
+        def ctrl(rtype, req, data=b"", length=0):
+            buf = ctypes.create_string_buffer(data or b"\0" * length, max(len(data), length, 1))
+            c = _UsbCtrl(rtype, req, 0, 0, len(data) or length, 1000, ctypes.cast(buf, ctypes.c_void_p))
+            n = fcntl.ioctl(fd, _USBDEVFS_CONTROL, c)
+            return buf.raw[:n]
+        ctrl(0x41, 0x1E, struct.pack("<I", baud))                       # SET_BAUDRATE
+        actual = struct.unpack("<I", ctrl(0xC1, 0x1D, length=4))[0]    # GET_BAUDRATE
+    finally:
+        os.close(fd)
+    if actual != baud:
+        raise RuntimeError("chip reports %d" % actual)
 
 
 class SerialLink:
@@ -65,11 +113,17 @@ class SerialLink:
             raise RuntimeError("No 788T found on USB. Check the cable, and set Connection Mode to USB/WaveAgent.")
         ser = serial.Serial(dev, baudrate=baud, bytesize=8, parity="N", stopbits=1,
                             timeout=0.05, write_timeout=1, rtscts=False, dsrdtr=False, xonxoff=False)
+        exact = ""
+        try:
+            set_exact_baud(dev, baud)
+            exact = " (exact on the chip)"
+        except Exception as e:  # keep going at the driver's rate
+            log.warning("could not set exact baud %d on the chip: %s", baud, e)
         with self.lock:
             self.ser = ser
         self.reader = threading.Thread(target=self._read_loop, args=(ser,), daemon=True)
         self.reader.start()
-        log.info("opened %s @ %d", dev, baud)
+        log.info("opened %s @ %d%s", dev, baud, exact)
 
     def _read_loop(self, ser):
         try:

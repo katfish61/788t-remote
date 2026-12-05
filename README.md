@@ -106,6 +106,12 @@ afterwards). Away from known networks it stays connected, and mobile data keeps 
 Updating the Pi later: copy the new `pi/` folder over and run `bash ~/788t-bridge/deploy.sh` (app files need no
 restart; the bridge restarts only when `bridge.py` changed).
 
+**Pi installed before v81? Run `sudo ./install.sh --hotspot <wifi-password>` once more** (in the copied `pi/` folder).
+Linux's USB serial driver runs the 788T's CP2102 at 115,200 baud instead of 112,500, which now and then made the
+788T stop answering (arm/disarm failing, the remote freezing until reconnecting). The bridge now sets the exact
+rate on the chip, and `install.sh` adds the permission it needs (a udev rule). The ESP32 and Android tablets were
+never affected.
+
 ## Install: ESP32-S3 Wi-Fi bridge (any phone or tablet)
 A cheaper alternative to the Pi: an ESP32-S3 board (about £10–20) makes the **788T Remote** hotspot and serves the
 app at **http://10.42.0.1/**. It needs one solder joint, and the firmware is a single file you flash from Chrome

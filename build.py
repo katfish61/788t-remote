@@ -65,6 +65,24 @@ def patch(old, new, what):
         sys.exit(f"Could not patch {what}: the original layout has changed.")
     html = html.replace(old, new)
 
+# Slow confirmations: arming a track can take the 788T ~1.8 s to acknowledge (seen in a trace), past the
+# 1.2 s timeout, so the arm "failed" though the 788T had done it. Wait up to 4 s for a setting's ACK.
+patch("""      const response = await this.sendAndReceive(packet, this.timeoutMs);
+      await this.postSettleDelayForSetting(settingId);""",
+"""      const response = await this.sendAndReceive(packet, Math.max(this.timeoutMs, 4000));
+      await this.postSettleDelayForSetting(settingId);""", "setting ACK timeout")
+# A late plain ACK (A5 FE 03 F0) must never be taken as the answer to a question (a GET): that put every
+# later reply one step out of line ("TIMECODE_GET payload too short: 00") until reconnecting.
+patch("""        // This protects a GET command from consuming a late ACK left over from a previous SET.
+        if (!acceptResponse || acceptResponse(response)) {""",
+"""        // A stray success ACK left over from an earlier SET is never the answer to a GET.
+        if (response.responseType === "legacy_ack" && [0x01, 0x0A, 0x0D, 0x0E, 0x0F, 0x12, 0x13, 0x3E, 0x55].includes(packet[3])) {
+          this.emit("rx_ignored", responseBytes);
+          continue;
+        }
+        // This protects a GET command from consuming a late ACK left over from a previous SET.
+        if (!acceptResponse || acceptResponse(response)) {""", "ignore stray ACKs on GETs")
+
 patch("""  well.onclick = async () => {
     await toggleTrackArmFromPeakForUnit(unitId, trackNumber);
   };

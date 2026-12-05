@@ -290,9 +290,10 @@
 (function () {
   if (!window.CL788_BRIDGE || !window.fetch) return;
   const queue = [];
+  const TRACE = new URLSearchParams(location.search).has("trace");
   const fmt = (a) => { try { return typeof a === "string" ? a : a instanceof Error ? a.message : JSON.stringify(a); } catch (_) { return String(a); } };
   const add = (level, args) => {
-    if (queue.length < 600) queue.push(`${new Date().toISOString().slice(11, 23)} ${level} ${Array.from(args).map(fmt).join(" ").slice(0, 380)}`);
+    if (queue.length < (TRACE ? 4000 : 600)) queue.push(`${new Date().toISOString().slice(11, 23)} ${level} ${Array.from(args).map(fmt).join(" ").slice(0, 380)}`);
   };
   for (const level of ["log", "warn", "error"]) {
     const orig = console[level].bind(console);
@@ -303,8 +304,9 @@
   add("info", ["page loaded: " + navigator.userAgent + " " + innerWidth + "x" + innerHeight]);
   setInterval(() => {
     if (!queue.length) return;
-    const dropped = queue.length > 60 ? queue.length - 60 : 0;
-    const batch = queue.splice(0, 60);
+    const max = TRACE ? 400 : 60;  // ?trace sends far more lines
+    const dropped = queue.length > max ? queue.length - max : 0;
+    const batch = queue.splice(0, max);
     if (dropped) { queue.length = 0; batch.push(`(${dropped} more lines dropped)`); }
     fetch("/clientlog", { method: "POST", body: batch.join("\n"), keepalive: true }).catch(() => {});
   }, 2000);
@@ -912,7 +914,8 @@
     if (!st) return;
     new MutationObserver(() => {
       const t = st.textContent.trim();
-      if (t && t !== last && BAD.test(t)) toast(t);
+      // No red pop-ups while reconnecting by itself after the phone slept (transport-shim.js).
+      if (t && t !== last && BAD.test(t) && !window.CL788_RECONNECTING) toast(t);
       last = t;
     }).observe(st, { childList: true, characterData: true, subtree: true });
   }
@@ -1228,4 +1231,20 @@
   function start() { build(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 120));
   else setTimeout(start, 120);
+})();
+
+/* Diagnostic trace: open the page with ?trace to log every C.Link packet sent and received, with
+   millisecond timestamps. On the Wi-Fi bridge the lines go to the bridge's log (see the logger above). */
+(function () {
+  if (!new URLSearchParams(location.search).has("trace")) return;
+  const hex = (u8) => Array.from(u8 || [], (b) => b.toString(16).padStart(2, "0")).join(" ");
+  const t0 = performance.now();
+  const ms = () => (performance.now() - t0).toFixed(0).padStart(7);
+  const hook = setInterval(() => {
+    const r = window.recorder;
+    if (!r || typeof r.on !== "function") return;
+    clearInterval(hook);
+    for (const ev of ["tx", "rx", "rx_ignored", "rx_bad_checksum"]) r.on(ev, (p) => console.log("TRACE " + ms() + " " + ev + " " + hex(p)));
+    console.log("TRACE on");
+  }, 200);
 })();
