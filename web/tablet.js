@@ -969,7 +969,7 @@
     for (let n = 1; n <= 6; n++) {
       const o = O[n];
       $("soLevel" + n).textContent = (o.level ? "-" + o.level : "0") + " dB";
-      $("soSrc" + n).textContent = srcLabel(o);
+      $("soSrc" + n).textContent = $("soSrc" + n).title = srcLabel(o);
       $("soMute" + n).classList.toggle("muted", !!mutes[n - 1]);
     }
   }

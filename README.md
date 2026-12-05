@@ -92,6 +92,11 @@ Only one device controls the 788T at a time; a new connection takes over. iPad a
 On Android, add `http://10.42.0.1` to `chrome://flags` → *Insecure origins treated as secure* if you also want
 USB and offline use from the Pi-installed app.
 
+**iPhone or iPad keeps switching back to your home Wi-Fi?** The hotspot has no internet, so iOS marks it
+"No Internet Connection" and rejoins a known network that has internet when one is in range. While you're using the
+remote near that network, go to Settings → Wi-Fi, tap **(i)** next to it and turn off **Auto-Join** (turn it back on
+afterwards). Away from known networks it stays connected, and mobile data keeps working while you're on the hotspot.
+
 **Pi Zero 2 W** (untested; should work, the bridge is light):
 - Cable: plug into the Zero's micro-USB port marked **USB**, not **PWR**. Use a micro-USB OTG to USB-B cable, or
   an OTG adapter plus a USB-A to USB-B cable. Power the Zero from its **PWR** port.

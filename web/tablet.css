@@ -241,7 +241,7 @@ body.sdPersistent #srClose { display: none !important; }
 /* OUTPUTS tab (SD Remote style) */
 #sdOutputs { height: 100%; }
 .soStrips { display: flex; justify-content: space-evenly; height: 100%; gap: 0.6vw; padding: 0.6vh 0; box-sizing: border-box; }
-.soStrip { flex: 0 1 9vw; max-width: 9vw; display: flex; flex-direction: column; align-items: stretch; gap: 0.6vh; background: #151515; border: 1px solid #333; border-radius: 8px; padding: 0.6vh 0.4vw; }
+.soStrip { flex: 0 1 9vw; max-width: 9vw; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 0.6vh; background: #151515; border: 1px solid #333; border-radius: 8px; padding: 0.6vh 0.4vw; }
 .soTop { text-align: center; font: bold 1.9vh Arial, sans-serif; color: #ddd; background: #222; border-radius: 4px; padding: 0.4vh 0; }
 .soMeter { flex: 1 1 auto; position: relative; background: #000; border: 1px solid #333; border-radius: 3px; margin: 0 1.2vw; overflow: hidden; }
 .soFill { position: absolute; inset: 0; clip-path: inset(100% 0 0 0); background: linear-gradient(to top, #6fbf3a 0%, #6fbf3a 76%, #f0a030 76%, #f0a030 94%, #e02020 94%); }
@@ -337,6 +337,20 @@ body.sdPersistent #srClose { display: none !important; }
   .soMeter { margin: 0 2vw; }
   .soTop, .soLevel, .soOpen { font-size: 1.5vh; }
   .soSrc { font-size: 1.3vh; }
+  /* settings pages (Recording, Monitor, System, TC): the desktop grid is sized in vh and is wider than a
+     portrait phone, so fit it to the width; long labels wrap. */
+  .settingsPanel { grid-template-columns: minmax(0, max-content) 1.2vh minmax(0, 1fr) !important;
+    justify-content: stretch !important; column-gap: 1.5vw !important; padding: 0 3vw !important; }
+  .settingLabel { white-space: normal !important; font-size: 2.1vh; line-height: 1.15; }
+  .settingColon { width: auto; font-size: 2.1vh; }
+  .settingValue { font-size: 2.1vh; }
+  .settingValue select, #monitoringSettings select, #hpModeSlotsPanel select {
+    min-width: 0 !important; max-width: 100% !important; width: 100%; }
+  /* System date/time: the SET button drops to its own line; inputs fit their digits */
+  .settingValueNoWrap { flex-wrap: wrap !important; row-gap: 0.6vh; }
+  .systemDateTimeInput { font-size: 2.2vh; width: 5.4vh; padding: 0.3vh 0; }
+  .systemDateTimeYearInput { width: 8vh; }
+  .systemDateTimeButton { min-width: 0; flex: 1 0 100%; font-size: 1.9vh; }
   /* status bar: essentials only */
   .multiUnitControl, .settingsTargetControl { display: none !important; }
   .statusbar #unitTempDisplay { font-size: 1.7vh !important; }
