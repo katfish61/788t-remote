@@ -24,9 +24,13 @@ No software to install; you need Chrome or Edge on a computer.
 1. Download [`firmware/788t-bridge-esp32.bin`](firmware/788t-bridge-esp32.bin).
 2. Plug the board's **COM** port into the computer.
 3. Open Espressif's web flasher: https://espressif.github.io/esptool-js/
-4. Set the baud rate to 460800 and click **Connect**, then pick the board's serial port.
-5. Under **Flash Address** enter `0x0`, choose the downloaded file, and click **Program**.
-6. When it finishes, unplug the board and plug it back in.
+4. Leave **Show debug log** and **WebUSB** unticked (WebUSB is only for flashing from an Android phone).
+5. Set the baud rate to 460800 and click **Connect**, then pick the board's serial port.
+6. A section with a **Flash Address** box and a **Choose File** button appears below. Change the address to `0x0`
+   (it usually shows `0x1000`, which is wrong for this file), choose the downloaded file, and click **Program**.
+7. When it reaches 100 %, unplug the board and plug it back in. The Wi-Fi **788T Remote** appears a few seconds later.
+
+You don't need the Arduino IDE: the firmware is a ready-made file, not an Arduino sketch.
 
 If Connect doesn't find the board, hold the board's **BOOT** button while plugging it in, then try again.
 
