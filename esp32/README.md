@@ -56,6 +56,11 @@ Only one device controls the 788T at a time; a new connection takes over.
 **iPhone keeps switching back to your home Wi-Fi?** The hotspot has no internet, so iOS prefers a known network
 that does. While you're near it, turn off **Auto-Join** for that network (Settings → Wi-Fi → (i)).
 
+**Android: the page won't open on the hotspot?** Android says "No internet" and may send traffic over mobile data
+instead. Tap **Stay connected** / **Keep Wi-Fi connection** if asked, and turn off **mobile data** while you use the
+remote (on Samsung also turn off Settings → Connections → Wi-Fi → ⋮ → **Intelligent Wi-Fi** → *Switch to mobile
+data*). Type the address in full, `http://10.42.0.1/`, in Chrome.
+
 ## Compared with the Pi
 - Cheaper and smaller, boots in about a second, and can be powered by the 788T.
 - Its own 2.4 GHz hotspot (up to 4 devices).

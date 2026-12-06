@@ -97,6 +97,11 @@ USB and offline use from the Pi-installed app.
 remote near that network, go to Settings → Wi-Fi, tap **(i)** next to it and turn off **Auto-Join** (turn it back on
 afterwards). Away from known networks it stays connected, and mobile data keeps working while you're on the hotspot.
 
+**Android: the page won't open on the hotspot?** Android says "No internet" and may send traffic over mobile data
+instead. Tap **Stay connected** / **Keep Wi-Fi connection** if asked, and turn off **mobile data** while you use the
+remote (on Samsung also turn off Settings → Connections → Wi-Fi → ⋮ → **Intelligent Wi-Fi** → *Switch to mobile
+data*). Type the address in full, `http://10.42.0.1/`, in Chrome.
+
 **Pi Zero 2 W** (untested; should work, the bridge is light):
 - Cable: plug into the Zero's micro-USB port marked **USB**, not **PWR**. Use a micro-USB OTG to USB-B cable, or
   an OTG adapter plus a USB-A to USB-B cable. Power the Zero from its **PWR** port.
