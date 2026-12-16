@@ -38,6 +38,9 @@ All screenshots are from an iPad over Wi-Fi through the Pi bridge, connected to 
 - **Fat channel** per track, following your input routing: source Mic / Line / AES, 48V, low cut (40–320 Hz,
   6/12 dB), phase, limiter, delay, iso pre/post, mute, pan, and the 788T's parametric EQ with a live response
   curve. (Pan and the parametric EQ only act with a CL-9 attached; the low cut works without one.)
+  The limiter settings are there too: threshold (−2 to −12 dBFS), recovery (50–2000 ms) and knee (hard, soft and
+  both with a 20:1 slope), which apply to all inputs; L, R, X1 and X2 show the L/R and X1/X2 mix limiters and their
+  link. Changes made on the 788T's own menu show up in the app within a few seconds.
 - **Routing** grid: inputs 1–8 to tracks L, R, A–H, X1, X2, pre/post per route.
 - **Outputs:** six output strips with meters, level, source and mute; a **fat output** to pick sources (any mix of
   inputs, or of tracks, or of headphone L/R, as the 788T allows).

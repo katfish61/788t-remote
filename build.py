@@ -357,6 +357,7 @@ async function pollChangeReport(state) {
   try {
     if (d[1]) await refreshAllTakeButtonsWithBusyRetry();
     if (d[6]) await refreshAllPeakMeterArmColors();
+    if (d[6]) await refreshLimitersIfShown();
     const inputsTab = document.getElementById("inputs"), routingTab = document.getElementById("routing");
     const routingShown = (inputsTab && inputsTab.classList.contains("active")) || (routingTab && routingTab.classList.contains("active"));
     // Byte 7 is a bitmap: 1 = input-to-track routing changed, 4 = output routing changed (seen on a real 788T).
@@ -372,6 +373,7 @@ async function uiTick() {
 patch("""    await checkPhysicalTransportButtonSync(state);
 """, """    await checkPhysicalTransportButtonSync(state);
     await pollChangeReport(state);
+    if (state !== "Play" && Date.now() - limiterPollAt > 3000) await refreshLimitersIfShown();
 """, "change report call")
 
 # Home page channel strips (SD Remote style), driven by tablet.js:
@@ -513,6 +515,219 @@ patch("""    currentTransportState = state;
     if (!["Stop", "Play", "Record", "Pause"].includes(state)) setText("statusText", "Transport state " + state + " (unknown to the app)");
     if (state !== window.__lastLoggedTransport) { log("Transport state:", state); window.__lastLoggedTransport = state; }
 """, "transport state probe")
+
+# Limiter settings for all inputs, next to Low Cut Slope etc. (the Inputs tab and the fat channel's "all
+# inputs" row). The library had commands for them but no controls. Knee is a known Hard/Soft enum; the
+# threshold, recovery and knee values were checked against a 788T's menu (see LIMITER_SELECTS).
+# Track limiters: one on/off per track (settings 304, and 305 for links), same 16-bit map as track arm.
+patch("""                <label>Routing Preset <select id="inputRoutingSelectionSelect" class="setting"></select></label>
+""", """                <label>Routing Preset <select id="inputRoutingSelectionSelect" class="setting"></select></label>
+                <label class="limiterGlobal">Limiter Knee <select id="limiterKneeSelect" class="setting"></select></label>
+                <label class="limiterGlobal">Limiter Threshold <select id="limiterThresholdSelect" class="setting"><option>--</option></select></label>
+                <label class="limiterGlobal">Limiter Recovery <select id="limiterRecoverySelect" class="setting"><option>--</option></select></label>
+                <label class="trackLimiterLabel limiterGlobal">Mix Limiters (L R … X1 X2) <span id="trackLimiterButtons" class="trackLimiterButtons"></span></label>
+                <label class="trackLimiterLabel limiterGlobal">Mix Limiter Links <span id="trackLimiterLinkButtons" class="trackLimiterButtons"></span></label>
+""", "limiter controls")
+patch("""  bindVerifiedEnumDropdown(
+    "inputLowCutSlopeSelect",""", """  bindLimiterSelects();
+  bindTrackLimiterButtons();
+
+  bindVerifiedEnumDropdown(
+    "inputLowCutSlopeSelect",""", "limiter knee binding")
+patch("""    ["inputRoutingSelectionSelect", SD788TEnums.Input_Routing_Selection, () => recorder.Get_Input_Routing_Selection(), "input routing preset"]
+  ];
+
+  for (const [selectId, enumObj, getter, label] of jobs) {
+    try {
+      await refreshEnumDropdown(selectId, enumObj, getter);
+    } catch (e) {
+      log("Input global " + label + " refresh failed:", e.message || e);
+    }
+  }
+}
+""", """    ["inputRoutingSelectionSelect", SD788TEnums.Input_Routing_Selection, () => recorder.Get_Input_Routing_Selection(), "input routing preset"]
+  ];
+
+  for (const [selectId, enumObj, getter, label] of jobs) {
+    try {
+      await refreshEnumDropdown(selectId, enumObj, getter);
+    } catch (e) {
+      log("Input global " + label + " refresh failed:", e.message || e);
+    }
+  }
+  await refreshLimiterExtras();
+}
+
+const TRACK_LIMITER_KINDS = {
+  trackLimiterButtons: { get: () => recorder.Get_Track_Limiter_Enables(), set: (b) => recorder.Set_Track_Limiter_Enables(b), label: "Track limiter" },
+  trackLimiterLinkButtons: { get: () => recorder.Get_Track_Limiter_Links(), set: (b) => recorder.Set_Track_Limiter_Links(b), label: "Track limiter link" }
+};
+
+function paintTrackLimiterButtons(spanId, bools) {
+  const span = document.getElementById(spanId);
+  if (!span) return;
+  span.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", !!(bools && bools[i])));
+}
+
+function bindTrackLimiterButtons() {
+  for (const spanId of Object.keys(TRACK_LIMITER_KINDS)) {
+    const span = document.getElementById(spanId);
+    if (!span || span.dataset.bound === "1") continue;
+    const kind = TRACK_LIMITER_KINDS[spanId];
+    for (let i = 0; i < 12; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "inputToggleButton";
+      b.textContent = String(i + 1);
+      b.title = kind.label + ", track " + (i + 1);
+      b.onclick = (e) => { e.preventDefault(); toggleTrackLimiter(spanId, i); };
+      span.appendChild(b);
+    }
+    span.dataset.bound = "1";
+  }
+}
+
+async function toggleTrackLimiter(spanId, index) {
+  if (!recorder.isConnected()) return;
+  const kind = TRACK_LIMITER_KINDS[spanId];
+  try {
+    await runExclusiveOperation(kind.label + " " + (index + 1) + "...", async () => {
+      const bools = await safeCommand(() => kind.get());
+      const want = !bools[index];
+      bools[index] = want;
+      await safeCommand(() => kind.set(bools));
+      const actual = await retryRecoverableOperation(kind.label + " verify", () => safeCommand(() => kind.get()), 3, 250);
+      paintTrackLimiterButtons(spanId, actual);
+      if (!!actual[index] !== want) throw new Error("the 788T did not accept it");
+      setText("statusText", kind.label + " " + (index + 1) + (want ? " on." : " off."));
+    });
+  } catch (e) {
+    log(kind.label + " change failed:", e.message || e);
+    setText("statusText", kind.label + " change failed: " + (e.message || e));
+  }
+}
+
+// Limiter settings as the 788T stores them (checked against its menu): knee 179 is 0-3 in menu order;
+// threshold 231 is tenths of a dB below 0 dBFS (40 = -4.0), menu -2.0 to -12.0 in 0.1 steps; recovery 235 is
+// milliseconds as 16 bits, menu 50 to 2000 in 10 ms steps (the library's byte setter can't send above 255).
+function rangeOptions(from, to, step, label) {
+  const out = [];
+  for (let v = from; v <= to; v += step) out.push([label(v), v]);
+  return out;
+}
+const LIMITER_SELECTS = {
+  limiterKneeSelect: {
+    label: "Limiter knee",
+    options: [["Hard", 0], ["Soft", 1], ["Hard, 20:1 slope", 2], ["Soft, 20:1 slope", 3]],
+    get: () => recorder.getByteSetting(179),
+    set: (v) => recorder.setByteSetting(179, v)
+  },
+  limiterThresholdSelect: {
+    label: "Limiter threshold",
+    options: rangeOptions(20, 120, 1, (v) => "-" + (v / 10).toFixed(1) + " dBFS"),
+    get: () => recorder.getByteSetting(231),
+    set: (v) => recorder.setByteSetting(231, v)
+  },
+  limiterRecoverySelect: {
+    label: "Limiter recovery",
+    options: rangeOptions(50, 2000, 10, (v) => v + " ms"),
+    get: () => recorder.getUInt16Setting(235),
+    set: (v) => recorder.setUInt16Setting(235, v)
+  }
+};
+
+function showLimiterValue(selectId, raw) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const v = String(Number(raw));
+  if (![...sel.options].some((o) => o.value === v)) {
+    const o = document.createElement("option");
+    o.value = v;
+    o.textContent = "raw " + v;
+    sel.insertBefore(o, sel.firstChild);
+  }
+  sel.value = v;
+  sel.dataset.current = v;
+}
+
+function bindLimiterSelects() {
+  for (const [selectId, def] of Object.entries(LIMITER_SELECTS)) {
+    const sel = document.getElementById(selectId);
+    if (!sel || sel.dataset.bound === "1") continue;
+    sel.innerHTML = "";
+    for (const [text, v] of def.options) {
+      const o = document.createElement("option");
+      o.value = String(v);
+      o.textContent = text;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => applyLimiterSelect(selectId);
+    sel.dataset.bound = "1";
+  }
+}
+
+async function applyLimiterSelect(selectId) {
+  const def = LIMITER_SELECTS[selectId];
+  const sel = document.getElementById(selectId);
+  if (!def || !sel) return;
+  const want = Number(sel.value);
+  if (!recorder.isConnected()) { showLimiterValue(selectId, sel.dataset.current ?? want); return; }
+  try {
+    await runExclusiveOperation("Setting " + def.label.toLowerCase() + "...", async () => {
+      await safeCommand(() => def.set(want));
+      const actual = await retryRecoverableOperation(def.label + " verify", () => safeCommand(() => def.get()), 3, 250);
+      showLimiterValue(selectId, actual);
+      log(def.label + " set " + want + ", 788T reads " + actual);
+      if (Number(actual) !== want) throw new Error("the 788T reads " + actual + " after setting " + want);
+      setText("statusText", def.label + " set to " + sel.options[sel.selectedIndex].textContent + " (788T reads " + actual + ").");
+    });
+  } catch (e) {
+    log(def.label + " change failed:", e.message || e);
+    setText("statusText", def.label + " change failed: " + (e.message || e));
+  }
+}
+
+// Called from the change report (byte 6, settings changed) so limiter changes made on the 788T's own menu
+// show up while the controls are on screen; also re-read every 3 s from the ui tick while they're shown. Uses the tick's non-blocking command slot, no retry delays.
+let limiterPollAt = 0;
+async function refreshLimitersIfShown() {
+  limiterPollAt = Date.now();
+  try { if (window.sdFcLimiterPoll) await window.sdFcLimiterPoll(); } catch (e) { log("Limiter poll failed:", e.message || e); }
+  const knee = document.getElementById("limiterKneeSelect");
+  if (!knee || knee.offsetParent === null || knee.dataset.bound !== "1") return;
+  for (const [selectId, def] of Object.entries(LIMITER_SELECTS)) {
+    const v = await trySafeCommand(() => def.get());
+    if (v != null) showLimiterValue(selectId, v);
+  }
+  for (const spanId of Object.keys(TRACK_LIMITER_KINDS)) {
+    const bools = await trySafeCommand(() => TRACK_LIMITER_KINDS[spanId].get());
+    if (bools) paintTrackLimiterButtons(spanId, bools);
+  }
+}
+
+async function refreshLimiterExtras() {
+  bindLimiterSelects();
+  for (const [selectId, def] of Object.entries(LIMITER_SELECTS)) {
+    try {
+      const v = await retryRecoverableOperation(selectId + " refresh", () => safeCommand(() => def.get()), 3, 250);
+      showLimiterValue(selectId, v);
+      log(def.label + " reads " + v);
+    } catch (e) {
+      log("Input global " + def.label + " refresh failed:", e.message || e);
+    }
+  }
+  for (const spanId of Object.keys(TRACK_LIMITER_KINDS)) {
+    try {
+      const bools = await retryRecoverableOperation(spanId + " refresh", () => safeCommand(() => TRACK_LIMITER_KINDS[spanId].get()), 3, 250);
+      paintTrackLimiterButtons(spanId, bools);
+      log(TRACK_LIMITER_KINDS[spanId].label + "s:", bools.slice(0, 12).map((b) => (b ? 1 : 0)).join(""));
+    } catch (e) {
+      log("Input global " + TRACK_LIMITER_KINDS[spanId].label + " refresh failed:", e.message || e);
+    }
+  }
+}
+
+""", "limiter refresh")
 
 # Expose a few of the app's own module functions to the sound report, by
 # appending one line at the end of its <script type="module">.

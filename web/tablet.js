@@ -559,10 +559,11 @@
 
 
 /* Fat channel (SD Remote style). Tap a strip's letter box (L, R, A-H, X1, X2).
-   Tracks A-H show input 1-8's settings with sliders and switches: name, mute,
-   pan, delay, iso pre/post | source, 48V, low cut (on, frequency, slope),
-   phase, limiter | parametric EQ with a live curve. L, R, X1, X2 show the
-   track name and which inputs feed it. "All inputs" holds the global input
+   Tracks A-H show input 1-8's settings with sliders and switches: name, source,
+   48V, iso pre/post, mute, pan, delay | phase, limiter (+ the 788T's global
+   threshold, recovery, knee), low cut (on, frequency, slope) | parametric EQ
+   with a live curve. L, R, X1, X2 show the track name, which inputs feed it,
+   and the L/R or X1/X2 mix limiter and link. "All inputs" holds the global input
    settings that used to be at the top of the Inputs tab. Values are sent a
    few times a second while sliding and once on release, then read back. */
 (function () {
@@ -570,7 +571,9 @@
   const TR = ["L", "R", "A", "B", "C", "D", "E", "F", "G", "H", "X1", "X2"];
   const api = () => window.__788, rec = () => window.recorder;
   const S = { track: 3, input: 1, name: "", mute: false, pan: 0, delay: 0, src: "Mic", p48: false, lcOn: false, lcHz: 80, slope12: true,
-              pol: false, lim: false, eqOn: false, f: 1000, g: 0, q: 1.0, iso: null, feeds: {} };
+              pol: false, lim: false, eqOn: false, f: 1000, g: 0, q: 1.0, iso: null, feeds: {},
+              limThr: 40, limRec: 120, knee: 0, tLim: false, tLink: false };
+  const KNEES = ["Hard", "Soft", "Hard 20:1", "Soft 20:1"];  // 788T menu order = stored value 0-3
   const send = {};
   const qF = (v) => { v = Math.max(30, Math.min(20000, v)); return v <= 10000 ? Math.round(v / 10) * 10 : Math.round(v / 100) * 100; };
   const qQ = (v) => Math.round(Math.max(0.1, Math.min(10, v)) * 10) / 10;
@@ -585,6 +588,9 @@
     f: [0, 1000, 1, (v) => Math.round(1000 * Math.log(v / 30) / Math.log(20000 / 30)), (x) => qF(30 * Math.pow(20000 / 30, x / 1000)), fmtF, 1000],
     g: [-12, 12, 1, (v) => v, (x) => Math.round(x), (v) => (v > 0 ? "+" : "") + v + " dB", 0],
     q: [0, 1000, 1, (v) => Math.round(1000 * Math.log(v / 0.1) / Math.log(100)), (x) => qQ(0.1 * Math.pow(100, x / 1000)), (v) => v.toFixed(1), 1.0],
+    // Limiter (all inputs): threshold stored as tenths of a dB below 0 dBFS, -2.0 to -12.0; recovery 50-2000 ms.
+    limThr: [-120, -20, 1, (v) => -v, (x) => -Math.round(x), (v) => "−" + (v / 10).toFixed(1) + " dBFS", 40],
+    limRec: [50, 2000, 10, (v) => v, (x) => Math.round(x / 10) * 10, (v) => v + " ms", 120],
   };
 
   function row(label, ctl, extra) { return `<div class="fcRow"><span class="fcLab">${label}</span>${ctl}${extra || ""}</div>`; }
@@ -606,20 +612,26 @@
         <span class="fcLab">Fed by</span><div id="fc_feeds" class="fcFeeds"></div>
         <span id="fc_editWrap"><span class="fcLab" style="flex:0 0 auto">Editing</span><div class="fcSeg" id="fc_edit"></div></span>
       </div>
+      <div class="fcMixLim" id="fcMixLim">${row(`<span id="fcMixLimLab">L/R limiter</span>`, sw("tLim"), sw("tLink") + `<span class="fcHint">link</span>`)}</div>
       <div class="fcEmpty" id="fcEmpty">No input is routed to this track. Tap an input above to route it.</div>
       <div class="fcMain" id="fcInputView">
         <div class="fcCol">
+          ${row("Source", `<div class="fcSeg" id="fc_src"><button data-v="Mic">Mic</button><button data-v="Line">Line</button><button data-v="Digital">AES</button></div>`, sw("p48").replace('class="fcSw"', 'class="fcSw fcP48"') + `<span class="fcHint">48V</span>`)}
+          ${row("Iso", `<button class="fcBtn" id="fc_iso" type="button">–</button>`, `<span class="fcHint" id="fc_isoHint"></span>`)}
           ${row("Mute", sw("mute"))}
           ${row("Pan <i>CL-9</i>", slider("pan"))}
           ${row("Delay", slider("delay"))}
-          ${row("Iso", `<button class="fcBtn" id="fc_iso" type="button">–</button>`, `<span class="fcHint" id="fc_isoHint"></span>`)}
         </div>
         <div class="fcCol">
-          ${row("Source", `<div class="fcSeg" id="fc_src"><button data-v="Mic">Mic</button><button data-v="Line">Line</button><button data-v="Digital">AES</button></div>`, sw("p48").replace('class="fcSw"', 'class="fcSw fcP48"') + `<span class="fcHint">48V</span>`)}
-          ${row("Low cut", slider("lcHz"), sw("lcOn"))}
-          ${row("Slope", `<div class="fcSeg" id="fc_slope"><button data-v="6">6 dB</button><button data-v="12">12 dB</button></div>`, `<span class="fcHint">all inputs</span>`)}
           ${row("Phase", sw("pol"))}
           ${row("Limiter", sw("lim"))}
+          <div class="fcLimiter">
+            ${row("Threshold", slider("limThr"), `<span class="fcHint">all inputs</span>`)}
+            ${row("Recovery", slider("limRec"))}
+            ${row("Knee", `<div class="fcSeg" id="fc_knee">${KNEES.map((k, i) => `<button data-v="${i}">${k}</button>`).join("")}</div>`)}
+          </div>
+          ${row("Low cut", slider("lcHz"), sw("lcOn"))}
+          ${row("Slope", `<div class="fcSeg" id="fc_slope"><button data-v="6">6 dB</button><button data-v="12">12 dB</button></div>`, `<span class="fcHint">all inputs</span>`)}
         </div>
         <div class="fcCol fcEq">
           <div class="fcEqHead"><span>EQ <i>CL-9</i></span>${sw("eqOn")}</div>
@@ -641,7 +653,8 @@
       el.addEventListener("change", () => write(k, true));
       el.addEventListener("dblclick", () => { S[k] = SL[k][6]; paint(); write(k, true); });
     }
-    for (const k of ["mute", "p48", "lcOn", "pol", "lim", "eqOn"]) $("fc_" + k).onclick = () => { S[k] = !S[k]; paint(); write(k, true); };
+    for (const k of ["mute", "p48", "lcOn", "pol", "lim", "eqOn", "tLim", "tLink"]) $("fc_" + k).onclick = () => { S[k] = !S[k]; paint(); write(k, true); };
+    for (const b of w.querySelectorAll("#fc_knee button")) b.onclick = () => { S.knee = Number(b.dataset.v); paint(); write("knee", true); };
     for (const b of w.querySelectorAll("#fc_src button")) b.onclick = () => { S.src = b.dataset.v; paint(); write("src", true); };
     for (const b of w.querySelectorAll("#fc_slope button")) b.onclick = () => { S.slope12 = b.dataset.v === "12"; paint(); write("slope", true); };
     $("fc_iso").onclick = isoToggle;
@@ -673,7 +686,11 @@
       const v = $("fcv_" + k);
       if (v) v.textContent = SL[k][5](S[k]);
     }
-    for (const k of ["mute", "p48", "lcOn", "pol", "lim", "eqOn"]) $("fc_" + k).classList.toggle("on", !!S[k]);
+    for (const k of ["mute", "p48", "lcOn", "pol", "lim", "eqOn", "tLim", "tLink"]) $("fc_" + k).classList.toggle("on", !!S[k]);
+    for (const b of document.querySelectorAll("#fc_knee button")) b.classList.toggle("on", Number(b.dataset.v) === S.knee);
+    const pair = mixPair(S.track);
+    $("fcMixLim").style.display = pair ? "" : "none";
+    if (pair) $("fcMixLimLab").textContent = (pair[0] === 0 ? "L/R" : "X1/X2") + " limiter";
     $("fc_mute").classList.toggle("mute", true);
     for (const b of document.querySelectorAll("#fc_src button")) b.classList.toggle("on", b.dataset.v === S.src);
     for (const b of document.querySelectorAll("#fc_slope button")) b.classList.toggle("on", (b.dataset.v === "12") === S.slope12);
@@ -738,14 +755,37 @@
       f: () => cmd(() => r.Set_Input_EQ_Frequency(n, S.f)),
       g: () => cmd(() => r.Set_Input_EQ_Gain(n, S.g)),
       q: () => cmd(() => r.Set_Input_EQ_Q(n, S.q)),
+      limThr: () => cmd(() => r.setByteSetting(231, S.limThr)),
+      limRec: () => cmd(() => r.setUInt16Setting(235, S.limRec)),
+      knee: () => cmd(() => r.setByteSetting(179, S.knee)),
+      tLim: () => setTrackBit(() => r.Get_Track_Limiter_Enables(), (b) => r.Set_Track_Limiter_Enables(b), S.tLim),
+      tLink: () => setTrackBit(() => r.Get_Track_Limiter_Links(), (b) => r.Set_Track_Limiter_Links(b), S.tLink),
     }[key];
+  }
+  // Mix limiters: the 788T's Inputs screen has limiter on/off and link for the L/R and X1/X2 mixes (next to the
+  // master levels). Stored one bit per track (L R A-H X1 X2, as the tabs); only L, R, X1, X2 mean anything, and
+  // each pair is switched together.
+  function mixPair(track) { return track === 1 || track === 2 ? [0, 1] : track === 11 || track === 12 ? [10, 11] : null; }
+  async function setTrackBit(get, set, on) {
+    const pair = mixPair(S.track);
+    if (!pair) return;
+    const bools = await cmd(() => get());
+    for (const i of pair) bools[i] = on;
+    await cmd(() => set(bools));
   }
   function write(key, final) {
     if (!rec() || !rec().isConnected()) { note("Not connected."); return; }
     const st = send[key] || (send[key] = { t: 0, timer: null }), track = S.track;
     const go = async () => {
       st.t = Date.now(); st.timer = null;
-      try { await setter(key)(); note(""); if (final && key !== "mute") setTimeout(() => { if (track === S.track) readInput(); }, 400); }
+      try {
+        await setter(key)(); note("");
+        if (final && key !== "mute") setTimeout(async () => {
+          if (track !== S.track) return;
+          if (S.input) return readInput();
+          if (key === "tLim" || key === "tLink") { const v = await readMixLimiter(track); if (track === S.track) { Object.assign(S, v); paint(); } }
+        }, 400);
+      }
       catch (e) { note("Write failed: " + (e.message || e)); }
     };
     if (final) { clearTimeout(st.timer); go(); return; }
@@ -772,12 +812,42 @@
       v.f = qF(Number(await cmd(() => r.Get_Input_EQ_Frequency(n))) || 1000);
       v.g = Math.max(-12, Math.min(12, Math.round(Number(await cmd(() => r.Get_Input_EQ_Gain(n))) || 0)));
       v.q = qQ(Number(await cmd(() => r.Get_Input_EQ_Q(n))) || 1);
+      Object.assign(v, await readLimiter(track));
       if (track !== S.track) return;
       Object.assign(S, v);
       note("");
       paint();
     } catch (e) { note("Read failed: " + (e.message || e)); }
   }
+
+  async function readMixLimiter(track) {
+    const r = rec();
+    if (!mixPair(track)) return {};
+    return {
+      tLim: !!(await cmd(() => r.Get_Track_Limiter_Enables()))[track - 1],
+      tLink: !!(await cmd(() => r.Get_Track_Limiter_Links()))[track - 1],
+    };
+  }
+  async function readLimiter(track) {
+    const r = rec();
+    return {
+      limThr: Math.max(20, Math.min(120, Number(await cmd(() => r.getByteSetting(231))) || 40)),
+      limRec: Math.max(50, Math.min(2000, Number(await cmd(() => r.getUInt16Setting(235))) || 120)),
+      knee: Math.max(0, Math.min(3, Number(await cmd(() => r.getByteSetting(179))) || 0)),
+      ...(await readMixLimiter(track)),
+    };
+  }
+  // Called from the app's ui tick every 3 s (build.py): limiter changes made on the 788T's menu show up here.
+  window.sdFcLimiterPoll = async function () {
+    const w = $("fcWin");
+    if (!w || !w.classList.contains("open") || !rec() || !rec().isConnected()) return;
+    if (!S.input && !mixPair(S.track)) return;
+    if (Object.values(send).some((st) => st.timer || Date.now() - st.t < 1500)) return;  // just wrote: let it settle
+    const track = S.track, v = S.input ? await readLimiter(track) : await readMixLimiter(track);
+    if (track !== S.track) return;
+    Object.assign(S, v);
+    paint();
+  };
 
   async function readRouting() {
     const a = api(), track = S.track;
@@ -829,7 +899,11 @@
     $("fcWin").classList.add("open");
     note(rec() && rec().isConnected() ? "Reading..." : "Not connected.");
     paint();
-    if (rec() && rec().isConnected()) (async () => { await readRouting(); if (S.input && track === S.track) await readInput(); else note(""); })();
+    if (rec() && rec().isConnected()) (async () => {
+      await readRouting();
+      if (S.input && track === S.track) await readInput();
+      else { note(""); if (mixPair(track)) { try { const v = await readMixLimiter(track); if (track === S.track) { Object.assign(S, v); paint(); } } catch (_) {} } }
+    })();
   }
   function close() { const w = $("fcWin"); if (w) w.classList.remove("open"); }
   window.sdOpenFatChannel = open;

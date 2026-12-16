@@ -394,3 +394,13 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 #fcWin, #foWin { left: calc(6px + var(--saL)); right: calc(var(--sdColW) + 1.4vw + var(--saR)); }
 .statusbar { padding-left: calc(var(--saL) + 0.5vw) !important; padding-right: calc(var(--saR) + 0.5vw) !important;
   box-sizing: border-box; }
+
+/* Track limiter on/off and link buttons, 1-12, in the "all inputs" settings row */
+.trackLimiterLabel { flex-basis: 100%; }
+.trackLimiterButtons { display: flex; flex-wrap: wrap; gap: 0.4vh; }
+.trackLimiterButtons .inputToggleButton { min-width: 4.2vh; min-height: 3.6vh; padding: 0 0.6vh; }
+/* Limiter settings live in the channel window's Limiter area; hide their copies in its "All inputs" drawer */
+#fcGlobals .limiterGlobal { display: none; }
+#fc_knee button { font-size: 1.45vh; padding-left: 0.45vw; padding-right: 0.45vw; }
+.fcMixLim { padding: 0 0 0.4vh; }
+.fcMixLim .fcRow { max-width: 33%; }
