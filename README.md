@@ -23,12 +23,14 @@ Wi-Fi links, and the features below on top of it.
 |---|---|
 | ![Fat channel: source, 48V, low cut, phase, limiter, delay, iso and EQ](images/fat-channel.jpg) | ![Routing grid: inputs to tracks, pre/post](images/routing.jpg) |
 | **Fat channel** (tap a channel letter) | **Routing** |
-| ![Outputs page with strips, meters, level and sources](images/outputs.jpg) | ![Sound Report](images/sound-report.jpg) |
-| **Outputs** | **Sound Report** |
-| ![Take List: the 788T's takes with metadata](images/files.jpg) | |
-| **Take List** | |
+| ![Outputs page with strips, meters, level and sources](images/outputs.jpg) | ![Reports page: read the card, report](images/sound-report.jpg) |
+| **Outputs** | **Reports:** read the card, then the report |
+| ![Reports page: deliver the roll, email the report, finish](images/report-deliver.jpg) | ![Take List: the 788T's takes with metadata](images/files.jpg) |
+| **Reports:** deliver the roll, email to a saved list, finish | **Take List** (tap a take to edit it, **i** for its info) |
+| ![Noise reduction in input 8's fat channel](images/noise-reduction.jpg) | |
+| **Noise reduction** in the return input's fat channel | |
 
-All screenshots are from an iPad over Wi-Fi through the Pi bridge, connected to a real 788T.
+All screenshots are iPad-sized (v107), over Wi-Fi through the Pi bridge, connected to a real 788T.
 
 ## Features
 - **SD Remote-style layout:** an icon tab bar (1-8, TC, Routing, OP, REC, Take List, Reports, Monitoring, System)
@@ -63,6 +65,10 @@ All screenshots are from an iPad over Wi-Fi through the Pi bridge, connected to 
   5. **Finish:** eject backup drives and release the 788T back to remote control.
 - Recording settings (Record Media fixed: it's setting 74), timecode, headphone modes, system.
 - One app for USB and Wi-Fi (switch next to Connect); it works offline once installed.
+- **Noise reduction (Pi, in development; not in this repo yet):** a loop through a USB audio interface on the Pi
+  (788T output → interface → RNNoise on the Pi → interface → a 788T input), controlled from that input's fat channel:
+  on/off, max reduction, output level, peak meters with CLIP, and a 1 kHz −18 dBFS test tone for setting the return
+  gain. It adds a fixed delay of just under one frame at 25 fps. The app shows it only when the loop is running.
 - Several 788Ts on C.Link: **Display Units** and **Settings Unit** are at the bottom of the System tab.
 - **Phones:** a dedicated portrait layout (big timecode, transport row at the bottom, swipeable channel strips) and
   larger text in landscape.
