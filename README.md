@@ -121,6 +121,8 @@ Only one device controls the 788T at a time; a new connection takes over. iPad a
 On Android, add `http://10.42.0.1` to `chrome://flags` → *Insecure origins treated as secure* if you also want
 USB and offline use from the Pi-installed app.
 
+**Trouble Shooting**
+
 **iPhone or iPad keeps switching back to your home Wi-Fi?** The hotspot has no internet, so iOS marks it
 "No Internet Connection" and rejoins a known network that has internet when one is in range. While you're using the
 remote near that network, go to Settings → Wi-Fi, tap **(i)** next to it and turn off **Auto-Join** (turn it back on
