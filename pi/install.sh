@@ -20,9 +20,11 @@ apt-get install -y python3-aiohttp python3-serial iw
 
 install -d /opt/788t-bridge/app
 install -m 755 bridge.py /opt/788t-bridge/
+install -m 755 offload.py /opt/788t-bridge/
 rm -f /opt/788t-bridge/app/*
 install -m 644 app/* /opt/788t-bridge/app/
 install -m 644 788t-bridge.service /etc/systemd/system/
+install -m 644 788t-offload.service /etc/systemd/system/
 # Let the bridge (group dialout) set the 788T's exact 112,500 baud on its CP2102 chip; Linux's driver
 # alone would use 115,200, which makes the 788T stop answering now and then.
 cat > /etc/udev/rules.d/99-788t-cp210x.rules <<'RULE'
@@ -31,8 +33,8 @@ RULE
 udevadm control --reload-rules
 udevadm trigger --subsystem-match=usb --attr-match=idVendor=10c4 || true
 systemctl daemon-reload
-systemctl enable 788t-bridge
-systemctl restart 788t-bridge
+systemctl enable 788t-bridge 788t-offload
+systemctl restart 788t-bridge 788t-offload
 sleep 1
 systemctl --no-pager --lines=3 status 788t-bridge || true
 echo "Bridge installed. On the home network: http://$(hostname -I | awk '{print $1}')/"

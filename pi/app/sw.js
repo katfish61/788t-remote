@@ -2,7 +2,7 @@
 // The page itself is fetched fresh when the server (the Pi, or the Mac) can be
 // reached within a couple of seconds, so updates show up on the next open;
 // otherwise it opens from the cache, so USB works with no Pi or Wi-Fi at all.
-const CACHE = "788t-app-v82";
+const CACHE = "788t-app-v106";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -24,6 +24,9 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname === "/status" || url.pathname === "/ws") return;
+  // Only the app's own files are cached. Live replies from the Pi (drive lists, NR state, downloads) always go
+  // to the network: they change, and their answer depends on the query string.
+  if (url.search || !(isPage(req) || /\.(js|css|png|svg|ico|webmanifest|json|woff2?)$/i.test(url.pathname))) return;
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const net = fetch(req).then((r) => { if (r.ok) c.put(isPage(req) ? "./index.html" : req, r.clone()); return r; }).catch(() => null);
     if (isPage(req)) {

@@ -1,0 +1,13 @@
+[Unit]
+Description=788T offload helper (copies takes from the 788T in Mass Storage mode to a USB drive)
+After=local-fs.target
+
+[Service]
+# Root, because it mounts drives (the 788T read-only). Listens on 127.0.0.1 only; the bridge passes
+# the app's /offload/... requests to it.
+ExecStart=/usr/bin/python3 /opt/788t-bridge/offload.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

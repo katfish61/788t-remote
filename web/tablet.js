@@ -110,8 +110,13 @@
     const centre = el("div", "sdCentre");
     const info = el("div", "sdInfo");
     for (const id of ["liveSRate", "liveBitDepth", "liveFPS"]) if ($(id)) info.appendChild($(id));
-    centre.append(info);
-    if ($("tc")) centre.appendChild($("tc"));
+    // Timecode row: record media (INT / CF / EXT, from the bottom bar) stacked on the left, the timecode,
+    // then sample rate / bit depth / frame rate stacked on the right.
+    const tcRow = el("div", "sdTcRow");
+    if ($("mediaStatusGroup")) tcRow.appendChild($("mediaStatusGroup"));
+    if ($("tc")) tcRow.appendChild($("tc"));
+    tcRow.appendChild(info);
+    centre.appendChild(tcRow);
     if ($("liveATime")) centre.appendChild($("liveATime"));
     // Current / Next take cards with fields edited in place (SD Remote, CL-WIFI).
     // The original buttons stay in the page, hidden, so the app keeps updating them.
@@ -187,6 +192,7 @@
 
   // ---- Inline take cards -------------------------------------------------
   const cardState = { 0: { scene: "", take: "", notes: "" }, 1: { scene: "", take: "", notes: "" } };
+  window.__788nextTake = () => ({ ...cardState[1] });  // for the Take List's Next take page
   const stripScene = (v) => String(v || "").trim().replace(/^\d{2}_/, "");
   const stripTake = (v) => String(v || "").trim().replace(/_\d{2}$/, "");
 
@@ -360,7 +366,7 @@
   const $ = (id) => document.getElementById(id);
 
   function build() {
-    const inputsBtn = [...document.querySelectorAll(".tabs button")].find((b) => b.textContent.trim() === "INPUTS");
+    const inputsBtn = document.querySelector(`.tabs button[onclick="showTab('inputs')"]`);
     const inputsTab = $("inputs");
     if (!inputsBtn || !inputsTab || $("routing")) return;
     const btn = document.createElement("button");
@@ -675,6 +681,7 @@
     $("fcInputView").style.display = isInput ? "" : "none";
     $("fcEmpty").style.display = !isInput && S.routingKnown ? "" : "none";
     $("fcTitle").textContent = TR[S.track - 1] + (S.input ? " · input " + S.input : "");
+    if (window.sdFcNrSync) window.sdFcNrSync(S.input);  // the NR section shows on the loop's return input
     const feeders = Object.keys(S.feeds).filter((n) => S.feeds[n]).map(Number);
     const ed = $("fc_edit");
     $("fc_editWrap").style.display = feeders.length > 1 ? "" : "none";
@@ -905,8 +912,9 @@
       else { note(""); if (mixPair(track)) { try { const v = await readMixLimiter(track); if (track === S.track) { Object.assign(S, v); paint(); } } catch (_) {} } }
     })();
   }
-  function close() { const w = $("fcWin"); if (w) w.classList.remove("open"); }
+  function close() { const w = $("fcWin"); if (w) w.classList.remove("open"); if (window.sdFcNrSync) window.sdFcNrSync(0); }
   window.sdOpenFatChannel = open;
+  window.sdCloseFatChannel = close;
 
   // Tap a strip's letter box to open it (replaces the old rename popup there).
   function hookStrips() {
@@ -925,7 +933,7 @@
     hookStrips();
     new MutationObserver(hookStrips).observe(v, { childList: true, subtree: true });
     // The fat channel replaces the INPUTS tab.
-    const ib = [...document.querySelectorAll(".tabs button")].find((b) => b.textContent.trim() === "INPUTS");
+    const ib = document.querySelector(`.tabs button[onclick="showTab('inputs')"]`);
     if (ib) ib.style.display = "none";
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 100));
@@ -937,7 +945,7 @@
 (function () {
   function move() {
     const btn = document.querySelector(".srBtn");
-    const files = [...document.querySelectorAll(".tabs button")].find((b) => b.textContent.trim() === "FILES");
+    const files = document.querySelector(`.tabs button[onclick="showTab('files')"]`);
     if (!btn || !files) return false;
     btn.className = "srTabBtn";
     btn.style.fontSize = "4vh";
@@ -1038,7 +1046,7 @@
     for (const b of v.querySelectorAll(".soOpen")) b.onclick = () => openFat(Number(b.dataset.out));
     for (let n = 1; n <= 6; n++) $("soMute" + n).onclick = () => toggleMute(n);
     buildFat();
-    const ob = [...document.querySelectorAll(".tabs button")].find((b) => b.textContent.trim() === "OUTPUTS");
+    const ob = document.querySelector(`.tabs button[onclick="showTab('outputs')"]`);
     if (ob) ob.addEventListener("click", () => setTimeout(loadAll, 0));
   }
 
@@ -1321,4 +1329,881 @@
     for (const ev of ["tx", "rx", "rx_ignored", "rx_bad_checksum"]) r.on(ev, (p) => console.log("TRACE " + ms() + " " + ev + " " + hex(p)));
     console.log("TRACE on");
   }, 200);
+})();
+
+/* NOISE REDUCTION panel: only when the app is served by a Pi whose noise-reduction loop is running
+   (788t-nr.service with a USB audio interface such as a Zoom F3 or Scarlett: 788T output -> interface in ->
+   RNNoise -> interface out -> a 788T input).
+   An NR button appears next to Connect; the panel sets on/off, amount and output level through the
+   bridge's /nr endpoint and shows the F3's input and output levels. The delay through the loop is
+   fixed (about 43 ms, one frame) whatever the settings, so the treated track can be slipped in post. */
+(function () {
+  if (!window.CL788_BRIDGE || !window.fetch) return;
+  const $ = (id) => document.getElementById(id);
+  let st = null, open = false, pollT = null, sendT = null, pending = {};
+
+  // Max reduction slider: 3..39 dB, the top position (40) = Full (no cap, stored as 100).
+  const FULL = 40;
+  const attenToSlider = (a) => (a >= 99 ? FULL : Math.max(3, Math.min(FULL - 1, Math.round(a))));
+  const sliderToAtten = (v) => (v >= FULL ? 100 : v);
+  const dbfs = (x) => (x > 1e-6 ? 20 * Math.log10(x) : -120);
+  const meterPct = (x) => Math.max(0, Math.min(100, ((dbfs(x) + 60) / 60) * 100));
+
+  // The loop's return input on the 788T (input 8 → track H by default); the NR section shows in that
+  // input's fat channel. Kept on this device.
+  const NRIN_KEY = "788t-nr-input";
+  const nrInput = () => Math.max(1, Math.min(8, Number(localStorage.getItem(NRIN_KEY)) || 8));
+  let fcInput = 0;
+  const holds = {};
+
+  // The bottom-bar NR button: green while NR is on; opens the return input's fat channel at the NR section.
+  function build() {
+    if ($("nrBtn")) return;
+    const anchor = $("connectButtons");
+    if (!anchor || !anchor.parentNode) return;
+    const b = document.createElement("button");
+    b.id = "nrBtn";
+    b.type = "button";
+    b.textContent = "NR";
+    b.title = "Noise reduction: opens input " + nrInput() + "'s fat channel";
+    b.onclick = openNr;
+    anchor.parentNode.insertBefore(b, anchor);
+  }
+
+  function trackFor(input) {
+    const rs = window.__788routingState ? window.__788routingState() : null;
+    if (rs && rs.routes && rs.routes[input]) {
+      const bits = rs.routes[input], pref = input + 2;  // input n normally records to track n+2 (A = 3)
+      if (bits[pref - 1]) return pref;
+      const i = bits.findIndex(Boolean);
+      if (i >= 0) return i + 1;
+    }
+    return input + 2;
+  }
+
+  function openNr() {
+    if (open && $("fcWin") && $("fcWin").classList.contains("open")) { window.sdCloseFatChannel && window.sdCloseFatChannel(); return; }
+    if (window.sdOpenFatChannel) window.sdOpenFatChannel(trackFor(nrInput()));
+    setTimeout(() => { const sec = $("fcNr"); if (sec && sec.offsetParent) sec.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, 900);
+  }
+
+  function ensureSection() {
+    if ($("fcNr")) return true;
+    const view = $("fcInputView");
+    if (!view) return false;
+    const sec = document.createElement("div");
+    sec.id = "fcNr";
+    sec.className = "fcNr";
+    // Meter: colour zones fixed along the bar (green / yellow from -12 / red from -3 dB), the unlit part is
+    // covered; a peak-hold tick (2 s) and a CLIP light that stays on 3 s after a sample reaches full scale.
+    const meter = (id, lab) => `<div class="nrMeter"><span class="nrMLab">${lab}</span><div class="nrBar nrZ"><span id="${id}"></span><i class="nrHold" id="${id}h"></i></div><span class="fcVal" id="${id}v"></span><b class="nrClip" id="${id}c">CLIP</b></div>`;
+    const scale = `<div class="nrScale"><span></span><div>${[-48, -36, -24, -12, -6, -3, 0].map((d) => `<b style="left:${((d + 60) / 60) * 100}%">${d}</b>`).join("")}</div><span></span><span></span></div>`;
+    sec.innerHTML = `
+      <div class="fcNrHead"><span class="fcNrTitle">NOISE REDUCTION <i>Pi</i></span><button class="fcSw" id="nr_on" type="button"><span></span></button><span id="nrNote"></span></div>
+      <div class="fcNrBody">
+        <div class="fcCol">
+          <div class="fcRow"><span class="fcLab">Max reduction</span><input class="fcSlider" id="nr_mix" type="range" min="3" max="40" step="1"><span class="fcVal nrWide" id="nrv_mix"></span></div>
+          <div class="fcRow"><span class="fcLab">Output level</span><input class="fcSlider" id="nr_gain" type="range" min="-20" max="24" step="1"><span class="fcVal nrWide" id="nrv_gain"></span></div>
+          <div class="fcRow"><span class="fcLab">Return input</span><select id="nr_input" class="fcSel">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option value="${n}">IN ${n}</option>`).join("")}</select>
+            <span class="fcHint">the 788T input the interface feeds back into</span></div>
+          <div class="fcRow"><span class="fcLab">Test tone</span><button class="fcBtn nrToneBtn" id="nr_tone" type="button">1 kHz −18 dB</button>
+            <span class="fcHint" id="nr_toneHint">replaces the sound on the interface outputs: set the return input's gain so its track reads −18</span></div>
+        </div>
+        <div class="fcCol">
+          <div class="foGroupLab">Into the Pi (<span class="nrDev">interface</span> inputs)</div>
+          ${meter("nrIn0", "1")}${meter("nrIn1", "2")}
+          <div class="foGroupLab">Out to the 788T (<span class="nrDev">interface</span> outputs)</div>
+          ${meter("nrOut0", "1")}${meter("nrOut1", "2")}${scale}
+          <div class="fcHint" id="nrDrop"></div>
+        </div>
+      </div>
+      <details class="fcNrAbout"><summary>About noise reduction</summary><div class="fcHint">
+        Meters show peaks: CLIP means a sample reached full scale. Into the Pi: turn the interface's input
+        gain (or the 788T output feeding it) down until loud moments stay out of the red. Out to the 788T:
+        lower Output level.<br>
+        Max reduction: the most the background is turned down in any part of the spectrum. 10–15 dB keeps
+        voices natural; higher removes more but can sound thin ("radio"); Full = no limit. Double-tap a slider
+        for 12 dB / 0 dB.<br>
+        The trip through the Pi delays this track by a fixed amount (just under one frame at 25 fps with the
+        Focusrite, measured with a clap; about 43 ms with the Zoom F3), the same at every setting and when off: slip the track by that in post.<br>
+        On the interface, Direct Monitor (and a Zoom's Loop Back) must be off. Don't route this input back into
+        the output feeding the interface (feedback).</div></details>`;
+    view.appendChild(sec);
+    $("nr_on").onclick = () => { if (!st) return; st.nr = st.nr ? 0 : 1; paint(); send({ nr: st.nr }, true); };
+    const mix = $("nr_mix"), gain = $("nr_gain"), inp = $("nr_input");
+    mix.addEventListener("input", () => { st.atten = sliderToAtten(Number(mix.value)); st.mix = 1; paint(); send({ atten: st.atten }); });
+    mix.addEventListener("change", () => send({ atten: st.atten }, true));
+    mix.addEventListener("dblclick", () => { st.atten = 12; st.mix = 1; paint(); send({ atten: 12 }, true); });
+    gain.addEventListener("input", () => { st.gain = Number(gain.value); paint(); send({ gain: st.gain }); });
+    gain.addEventListener("change", () => send({ gain: st.gain }, true));
+    gain.addEventListener("dblclick", () => { st.gain = 0; paint(); send({ gain: 0 }, true); });
+    $("nr_tone").onclick = () => { if (!st) return; st.tone = st.tone ? 0 : -18; paint(); send({ tone: st.tone }, true); };
+    inp.value = nrInput();
+    inp.onchange = () => {
+      localStorage.setItem(NRIN_KEY, inp.value);
+      const b = $("nrBtn");
+      if (b) b.title = "Noise reduction: opens input " + inp.value + "'s fat channel";
+      sync(fcInput);
+    };
+    return true;
+  }
+
+  // Called by the fat channel whenever it paints (with the input it shows) and when it closes (0).
+  function sync(input) {
+    fcInput = input || 0;
+    if (!ensureSection()) return;
+    const show = !!fcInput && fcInput === nrInput() && !!(st && st.available);  // only with the Pi's NR loop running
+    $("fcNr").style.display = show ? "" : "none";
+    if (show && !open) { open = true; paint(); poll(); }
+    else if (!show) {
+      open = false;
+      if (st && st.tone) { st.tone = 0; send({ tone: 0 }, true); }  // never leave the tone running unseen
+    }
+  }
+  window.sdFcNrSync = sync;
+
+  // Slider moves are sent at most 10 times a second; the last one always goes.
+  function send(change, now) {
+    Object.assign(pending, change);
+    if (sendT && !now) return;
+    clearTimeout(sendT);
+    const go = async () => {
+      sendT = null;
+      const body = pending;
+      pending = {};
+      if (!Object.keys(body).length) return;
+      try {
+        const r = await fetch("/nr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const j = await r.json();
+        note(j.ok ? "" : "Not saved: " + (j.error || r.status));
+      } catch (e) { note("Not saved: the Pi didn't answer."); }
+    };
+    if (now) go(); else sendT = setTimeout(go, 100);
+  }
+
+  function note(t) { const el = $("nrNote"); if (el) el.textContent = t; }
+
+  function paint() {
+    const b = $("nrBtn");
+    if (b) {
+      b.style.display = st && st.available ? "inline-block" : "none";
+      b.classList.toggle("on", !!(st && st.available && st.nr));
+    }
+    if (!open || !st) return;
+    $("nr_on").classList.toggle("on", !!st.nr);
+    const tb = $("nr_tone");
+    tb.classList.toggle("on", !!st.tone);
+    tb.textContent = st.tone ? "TONE ON · stop" : "1 kHz −18 dB";
+    $("fcNr").classList.toggle("nrTone", !!st.tone);
+    $("fcNr").classList.toggle("nrOff", !st.nr);
+    const mix = $("nr_mix"), gain = $("nr_gain");
+    const atten = st.atten == null ? 100 : st.atten;
+    if (document.activeElement !== mix) mix.value = attenToSlider(atten);
+    if (document.activeElement !== gain) gain.value = st.gain;
+    $("nrv_mix").textContent = (atten >= 99 ? "Full" : Math.round(atten) + " dB") + (st.mix < 0.995 ? " · blend " + Math.round(st.mix * 100) + "%" : "");
+    $("nrv_gain").textContent = (st.gain > 0 ? "+" : "") + st.gain + " dB";
+    for (const [k, arr] of [["nrIn", st.in], ["nrOut", st.out]])
+      for (let c = 0; c < 2; c++) {
+        const x = arr ? arr[c] : 0, id = k + c, d = dbfs(x), now = Date.now();
+        $(id).style.width = 100 - meterPct(x) + "%";  // the cover over the unlit part
+        const h = holds[id] || (holds[id] = { d: -120, t: 0, clip: 0 });
+        if (d >= h.d || now - h.t > 2000) { h.d = d; h.t = now; }
+        if (d > -0.1) h.clip = now;
+        const hold = $(id + "h");
+        hold.style.left = meterPct(Math.pow(10, h.d / 20)) + "%";
+        hold.style.display = h.d > -60 ? "" : "none";
+        hold.className = "nrHold" + (h.d > -3 ? " hot" : h.d > -12 ? " warm" : "");
+        $(id + "c").classList.toggle("on", now - h.clip < 3000);
+        $(id + "v").textContent = h.d <= -90 ? "–" : h.d.toFixed(0) + " dB";  // the held peak, so it matches the tick
+      }
+    for (const el of document.querySelectorAll("#fcNr .nrDev")) el.textContent = st.device || "interface";
+    $("nrDrop").textContent = st.dropouts ? "Dropouts since the loop started: " + st.dropouts : "";
+    if (!st.available) note("Not running: is the USB audio interface plugged in and on?");
+  }
+
+  async function poll() {
+    clearTimeout(pollT);
+    try {
+      const r = await fetch("/nr", { cache: "no-store" });
+      const j = await r.json();
+      // Don't let a poll undo a slider that is still being moved or a change not yet sent.
+      if (st && (sendT || Object.keys(pending).length)) { j.nr = st.nr; j.atten = st.atten; j.mix = st.mix; j.gain = st.gain; j.tone = st.tone; }
+      st = j;
+      if (open && st.available && /isn't running|answer/.test(($("nrNote") || {}).textContent || "")) note("");
+    } catch (e) {
+      if (st) st.available = false;
+      if (open) note("The Pi didn't answer.");
+    }
+    paint();
+    pollT = setTimeout(poll, open ? 200 : 3000);
+  }
+
+
+  function start() { build(); poll(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 150));
+  else setTimeout(start, 150);
+})();
+
+/* OFFLOAD panel: with the 788T switched to Mass Storage and its USB on the Pi, list the day folders and
+   takes, copy chosen folders to a USB drive on the Pi (every copy read back and checked against the
+   original's MD5, plus an MD5 list on the drive), and download single takes over Wi-Fi. The work is done
+   by offload.py on the Pi; the bridge passes /offload/... through to it. Only in bridge mode. */
+(function () {
+  if (!window.CL788_BRIDGE || !window.fetch) return;
+  const $ = (id) => document.getElementById(id);
+  let st = null, open = false, pollT = null, src = null, dest = null, path = "", listing = null, chosen = new Set(), busy = false;
+  let release = null;  // null, "releasing" or "released": shown in the list area
+  const sizes = new Map();  // rel -> bytes, for everything seen in a listing (choices can span folders)
+  const parentOf = (rel) => (rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : null);
+  const isOn = (rel) => chosen.has(rel) || (parentOf(rel) != null && chosen.has(parentOf(rel)));
+  const ticksUnder = (folder) => [...chosen].filter((r) => r.startsWith(folder + "/")).length;
+  let dl = null;  // in-app download in progress or waiting for Save
+  const STANDALONE = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  const DL_MAX = 800e6;
+
+  const gb = (b) => (b >= 1e9 ? (b / 1e9).toFixed(b >= 1e10 ? 0 : 1) + " GB" : Math.max(0.1, b / 1e6).toFixed(b >= 1e7 ? 0 : 1) + " MB");
+  const mmss = (s) => (s == null ? "" : Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0"));
+  const hhmm = (t) => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const q = (o) => Object.entries(o).map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+
+  async function api(p, body) {
+    const r = await fetch("/offload/" + p, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    const j = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
+    if (!r.ok || j.ok === false) throw new Error(j.error || "HTTP " + r.status);
+    return j;
+  }
+
+  // The drive browser lives in the Sound Report page (section 3, "Send the takes"); there's no OFFLOAD button.
+  // It's live while the report page is open.
+  function build() {
+    if ($("olWin")) return true;
+    const host = $("srOffload"), panel = $("srPanel");
+    if (!host || !panel) return false;
+    const w = document.createElement("div");
+    w.id = "olWin";
+    w.className = "olEmbed";
+    w.innerHTML = `
+      <span id="olNote"></span>
+      <div class="foBody">
+        <div class="fcCol olList">
+          <div class="olSrcs" id="olSrcs"></div>
+          <div class="olCrumb" id="olCrumb"></div>
+          <div class="olQuick" id="olQuick"></div>
+          <div class="olRows" id="olRows"></div>
+          <div class="olDlBar" id="olDlBar" style="display:none"></div>
+        </div>
+        <div class="fcCol olSide">
+          <div class="foGroupLab">Copy to</div>
+          <div id="olDests"></div>
+          <div id="olInto"></div>
+          <label class="olIncl" id="olInclWrap" style="display:none"><input type="checkbox" id="olIncl" checked> Put the sound report (PDF + CSV) with the takes</label>
+          <div class="olSum" id="olSum"></div>
+          <button class="fcBtn olGo" id="olCopy" type="button">Copy</button>
+          <button class="olDl olDlSel" id="olDlSel" type="button">⤓ Selected ${STANDALONE ? "to phone" : "download"}</button>
+          <div class="olProg" id="olProg"><div class="nrBar"><span id="olBar"></span></div><div class="fcHint" id="olProgTxt"></div>
+            <button class="fcBtn" id="olCancel" type="button">Cancel</button></div>
+          <div class="fcHint olResult" id="olResult"></div>
+          <div class="olLog" id="olLog"></div>
+          <div class="olFinish" style="display:none">
+            <button class="fcBtn" id="olEject" type="button">Eject drive</button>
+            <button class="fcBtn" id="olRelease" type="button">Release 788T</button>
+          </div>
+          <div class="fcHint">Takes go into <b>Into</b> folder / day folder / take. Every copy is read back and checked
+            against the original (MD5); on ordinary drives an MD5 list is saved next to them. Nothing is ever overwritten or
+            deleted: takes already there are skipped. The 788T's drives are read-only except during a copy onto them that you confirmed.</div>
+        </div>
+      </div>`;
+    host.appendChild(w);
+    const sync = () => { const o = panel.classList.contains("open"); if (o && !open) show(); else if (!o && open) close(); };
+    new MutationObserver(sync).observe(panel, { attributes: true, attributeFilter: ["class"] });
+    sync();
+    $("olCopy").onclick = copy;
+    $("olInto").onclick = intoClick;
+    $("olDlSel").onclick = downloadSelected;
+    $("olCancel").onclick = () => api("cancel", {}).catch((e) => note(e.message));
+    $("olEject").onclick = async () => {
+      try { const j = await api("eject", { dest }); note(j.message || "Drive ejected"); dest = null; poll(); }
+      catch (e) { note("Eject: " + e.message); }
+    };
+    $("olRelease").onclick = async () => {
+      $("olRelease").disabled = true; note(""); release = "releasing"; renderList();
+      try { await api("release", {}); release = "released"; src = null; listing = null; chosen.clear(); }
+      catch (e) { release = null; note("Release: " + e.message); }
+      renderList(); poll();
+    };
+    return true;
+  }
+
+  function note(t) { const el = $("olNote"); if (el) el.textContent = t || ""; }
+
+  let loadSeq = 0;
+  // Quick picks, like the 788T's own File: Copy Files (Last 24 hr / 48 hr): they replace the current choice.
+  // "Today" is the day folder for this phone's date; the hours go by each take's time, as the 788T's clock set it.
+  function renderQuick() {
+    const box = $("olQuick");
+    if (path || !listing || !listing.folders.some((f) => f.date && !f.special)) { box.innerHTML = ""; return; }
+    box.innerHTML = `<span class="olFromLab">Quick pick</span>` +
+      [["today", "Today"], ["24", "Last 24 h"], ["48", "Last 48 h"]].map(([k, t]) => `<button class="fcBtn" type="button" data-quick="${k}">${t}</button>`).join("");
+    for (const b of box.querySelectorAll("button")) b.onclick = () => quickPick(b.dataset.quick);
+  }
+
+  async function quickPick(kind) {
+    const days = listing.folders.filter((f) => f.date && !f.special);
+    const pad = (n) => String(n).padStart(2, "0"), now = new Date();
+    if (kind === "today") {
+      const name = `${pad(now.getFullYear() % 100)}Y${pad(now.getMonth() + 1)}M${pad(now.getDate())}`;
+      chosen.clear();
+      if (days.some((f) => f.name === name)) chosen.add(name);
+      note(chosen.size ? "" : `Nothing recorded today (no ${name} folder).`);
+      renderList(); paintSide();
+      return;
+    }
+    const since = now.getTime() / 1000 - Number(kind) * 3600;
+    const mySrc = src;
+    note("Finding takes…");
+    // only day folders dated within the window (plus a day either side for midnight and clock slack) are read
+    const dayStart = (n) => { const m = /^(\d\d)Y(\d\d)M(\d\d)/.exec(n); return m ? new Date(2000 + +m[1], m[2] - 1, +m[3]).getTime() / 1000 : null; };
+    const recent = days.filter((f) => { const t = dayStart(f.name); return t == null || t >= since - 2 * 86400; });
+    const picked = [];
+    try {
+      for (const f of recent) {
+        const j = await api("list?" + q({ src: mySrc, path: f.name }));
+        for (const t of j.files) if (t.mtime >= since) { picked.push(f.name + "/" + t.name); sizes.set(f.name + "/" + t.name, t.size); }
+      }
+    } catch (e) { note(e.message); return; }
+    if (src !== mySrc || path) return;
+    chosen.clear();
+    for (const r of picked) chosen.add(r);
+    for (const f of recent) {  // every take of a day picked: tick the day itself
+      const n = picked.filter((r) => r.startsWith(f.name + "/")).length;
+      if (n && n === f.takes) { for (const x of [...chosen]) if (x.startsWith(f.name + "/")) chosen.delete(x); chosen.add(f.name); }
+    }
+    note(picked.length ? "" : `No takes in the last ${kind} hours (going by the 788T's clock).`);
+    renderList(); paintSide();
+  }
+
+  // For the Sound Report page: send its takes without opening this panel.
+  // files: [{path, size}] on drive srcId: tick exactly those (the report's takes).
+  function useTakes(srcId, files) {
+    if (src !== srcId) { src = srcId; listing = null; path = ""; }
+    chosen.clear();
+    for (const f of files) { chosen.add(f.path); sizes.set(f.path, f.size); }
+    load(path);
+    renderSources(); paintSide();
+  }
+  window.__788offload = { api, inAppDownload, standalone: STANDALONE, maxDownload: DL_MAX, gb, busy: () => !!dl, useTakes };
+
+  async function load(p) {
+    if (!src) return;
+    const my = ++loadSeq;  // only the latest request may update the list
+    try {
+      const j = await api("list?" + q({ src, path: p }));
+      if (my !== loadSeq) return;
+      listing = j;
+      path = p;
+      renderList();
+    } catch (e) { if (my === loadSeq) note(e.message); }
+  }
+
+  const allDrives = () => [...((st && st.sources) || []), ...((st && st.dests) || [])].filter((d) => d.mounted);
+  const where = (d) => (d.via === "788T" ? "on the 788T" : /reader|MassStorageClass/i.test(d.via || "") ? "card reader" : "USB drive");
+
+  function renderSources() {
+    const box = $("olSrcs"), srcs = allDrives();
+    box.innerHTML = srcs.length > 1 ? `<span class="olFromLab">From</span>` + srcs.map((d) => `<button type="button" class="${d.id === src ? "on" : ""}" data-src="${esc(d.id)}">${esc(d.label)}
+      <span>${where(d)}</span></button>`).join("") : "";
+    for (const b of box.querySelectorAll("button")) b.onclick = () => {
+      if (b.dataset.src === src) return;
+      src = b.dataset.src; listing = null; path = ""; chosen.clear(); renderSources(); renderList(); paintSide(); load("");
+    };
+  }
+
+  function renderList() {
+    renderSources();
+    const rows = $("olRows"), crumb = $("olCrumb");
+    const s = allDrives().find((d) => d.id === src);
+    if (release === "releasing") {
+      crumb.textContent = "";
+      rows.innerHTML = `<div class="olEmpty olBig">Releasing the 788T…</div>`;
+      return;
+    }
+    if (release === "released") {  // until the 788T comes back as a drive (other drives may still be mounted)
+      crumb.textContent = "";
+      rows.innerHTML = `<div class="olEmpty olBig">✓ 788T released.<ol>
+        <li>On the 788T: <b>Connection Mode → Connect to Wave Agent</b></li>
+        <li><b>Unplug and replug</b> its USB cable</li>
+        <li>Reconnect the app</li></ol></div>`;
+      return;
+    }
+    if (!s) {
+      crumb.textContent = "";
+      rows.innerHTML = `<div class="olEmpty">The 788T isn't connected as a drive.<br><br>
+        On the 788T (stopped, not recording): <b>Setup Menu → Connection Mode → Connect as Mass Storage</b>,
+        with its USB plugged into the Pi. The app's control of the 788T pauses until you switch back.</div>`;
+      return;
+    }
+    if (!listing) { rows.innerHTML = `<div class="olEmpty">Reading…</div>`; return; }
+    // Select all: every day folder at the top level (not FALSETAKES / TRASH), every take inside a day
+    const here = path
+      ? listing.files.map((f) => path + "/" + f.name)
+      : listing.folders.filter((f) => !f.special).map((f) => f.name);
+    const allOn = here.length > 0 && here.every(isOn);
+    const selBtn = here.length ? `<button class="fcBtn olSelAll" id="olSelAll" type="button">${allOn ? "Clear all" : "Select all"}</button>` : "";
+    crumb.innerHTML = path
+      ? `<button class="fcBtn" id="olUp" type="button">‹ All days</button> <b>${esc(path)}</b>${selBtn}`
+      : `<b>${esc(s.label)}</b> <span class="fcHint">${where(s)} · ${s.used != null ? gb(s.used) + " used" : gb(s.free || 0) + " free"} · tick days to copy, tap a day to see its takes</span>${selBtn}`;
+    if (path) $("olUp").onclick = () => load("");
+    renderQuick();
+    if (here.length) $("olSelAll").onclick = () => {
+      const on = !here.every(isOn);
+      if (path) chosen.delete(path);  // inside a ticked day: work take by take
+      for (const r of here) {
+        on ? chosen.add(r) : chosen.delete(r);
+        if (!path) for (const x of [...chosen]) if (x.startsWith(r + "/")) chosen.delete(x);  // the whole day covers its takes
+      }
+      for (const c of rows.querySelectorAll("input[data-rel]")) { c.checked = isOn(c.dataset.rel); c.indeterminate = false; }
+      $("olSelAll").textContent = on ? "Clear all" : "Select all";
+      paintSide();
+    };
+    const out = [];
+    for (const f of listing.folders) {
+      const rel = (path ? path + "/" : "") + f.name;
+      sizes.set(rel, f.size);
+      const part = chosen.has(rel) ? 0 : ticksUnder(rel);
+      out.push(`<div class="olRow${f.special ? " olSpecial" : ""}"><input type="checkbox" data-rel="${esc(rel)}" ${isOn(rel) ? "checked" : ""} ${part ? "data-part" : ""}>
+        <button class="olOpen" type="button" data-open="${esc(rel)}"><span class="olName">${esc(f.date || f.name)}</span>
+        <span class="olSub">${f.date ? esc(f.name) + " · " : ""}${f.takes} take${f.takes === 1 ? "" : "s"}${part ? ` · <b class="olPart">${part} ticked</b>` : ""}</span></button>
+        <span class="olSize">${gb(f.size)}</span></div>`);
+    }
+    for (const f of listing.files) {
+      const rel = (path ? path + "/" : "") + f.name;
+      const url = "/offload/file?" + q({ src, path: rel });
+      sizes.set(rel, f.size);
+      out.push(`<div class="olRow"><input type="checkbox" data-rel="${esc(rel)}" ${isOn(rel) ? "checked" : ""}>
+        <span class="olOpen"><span class="olName">${esc(f.name)}</span>
+        <span class="olSub">${f.seconds != null ? mmss(f.seconds) + " · " : ""}${f.channels ? f.channels + " ch · " : ""}${hhmm(f.mtime)}</span></span>
+        <span class="olSize">${gb(f.size)}</span><a class="olDl" href="${url}" download="${esc(f.name)}" data-name="${esc(f.name)}" data-size="${f.size}" title="Download this take over Wi-Fi">⤓ ${STANDALONE ? "To phone" : "Download"}</a></div>`);
+    }
+    if (!out.length) out.push(`<div class="olEmpty">Empty.</div>`);
+    else if (listing.files.length) out.push(`<div class="fcHint olDlHint"><b>⤓ ${STANDALONE ? "To phone" : "Download"}</b> sends that take over Wi-Fi (about 5 MB/s).` +
+      (STANDALONE ? ` It downloads inside the app, then tap <b>Save</b> and choose <b>Save to Files</b> (up to ${gb(DL_MAX)} per take;
+      copy bigger ones to a USB drive).` : ` Files go to your Downloads.`) + `</div>`);
+    rows.innerHTML = out.join("");
+    for (const c of rows.querySelectorAll("input[data-part]")) c.indeterminate = true;
+    for (const c of rows.querySelectorAll("input[data-rel]")) c.onchange = () => {
+      const r = c.dataset.rel, par = parentOf(r);
+      if (par != null && chosen.has(par)) {  // unticking one take of a ticked day: tick the others one by one
+        chosen.delete(par);
+        for (const x of here) if (x !== r) chosen.add(x);
+      } else c.checked ? chosen.add(r) : chosen.delete(r);
+      if (!par || !path) for (const x of [...chosen]) if (x.startsWith(r + "/")) chosen.delete(x);  // a day ticked or unticked as a whole
+      c.indeterminate = false;
+      const sa = $("olSelAll");  // update only the label: redrawing the list would lose the scroll position
+      if (sa) sa.textContent = here.every(isOn) ? "Clear all" : "Select all";
+      paintSide();
+    };
+    for (const o of rows.querySelectorAll("button[data-open]")) o.onclick = () => load(o.dataset.open);
+    if (STANDALONE) for (const a of rows.querySelectorAll("a.olDl"))
+      a.onclick = (e) => { e.preventDefault(); inAppDownload([{ name: a.dataset.name, size: Number(a.dataset.size) || 0, url: a.getAttribute("href") }]); };
+  }
+
+  // Home-screen app on iPhone/iPad: a normal download opens a viewer with no way back to the app, so takes
+  // are fetched inside the app and handed to the share sheet (Save to Files). iOS only opens the share sheet
+  // straight after a tap, hence the second tap on Save. Several takes download one after another (the Wi-Fi
+  // is the limit, so in parallel wouldn't be faster) and are saved together.
+  async function inAppDownload(items, opt = {}) {
+    // items: [{name, size, url}] or [{name, size, file}] (a file already made here, e.g. the sound report).
+    // opt.bar: where to show progress (default the OFFLOAD panel's); opt.note: where to report problems.
+    const note_ = opt.note || note;
+    if (dl) { note_("A download is already running or waiting for Save."); return; }
+    const total = items.reduce((n, it) => n + it.size, 0);
+    if (total > DL_MAX) {
+      note_(`${items.length > 1 ? items.length + " takes, " : items[0].name + ": "}${gb(total)}: too much to download inside the app (up to ${gb(DL_MAX)}). ` +
+        `Choose fewer, or copy to a USB drive.`);
+      return;
+    }
+    const bar = opt.bar || $("olDlBar");
+    const el = (k) => bar.querySelector(".dl-" + k);
+    dl = { ctrl: new AbortController() };
+    bar.innerHTML = `<span class="olDlName dl-name"></span><div class="nrBar"><span class="dl-fill"></span></div>
+      <span class="fcHint dl-txt"></span><button class="fcBtn dl-cancel" type="button">Cancel</button>`;
+    bar.style.display = "";
+    el("cancel").onclick = () => { if (dl && dl.ctrl) dl.ctrl.abort(); };
+    const files = [];
+    let got = 0;
+    const t0 = performance.now();
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        el("name").textContent = items.length > 1 ? `${it.name} (${i + 1} of ${items.length})` : it.name;
+        if (it.file) { files.push(it.file); got += it.file.size; continue; }
+        const r = await fetch(it.url, { signal: dl.ctrl.signal, cache: "no-store" });
+        if (!r.ok) throw new Error(it.name + ": HTTP " + r.status);
+        const reader = r.body.getReader(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          const secs = (performance.now() - t0) / 1000;
+          el("fill").style.width = (total ? (100 * got) / total : 0).toFixed(1) + "%";
+          el("txt").textContent = `${gb(got)} of ${gb(total)}` + (secs > 0.5 ? ` · ${(got / secs / 1e6).toFixed(1)} MB/s` : "");
+        }
+        files.push(new File(parts, it.name, { type: "audio/wav" }));
+      }
+      dl.ctrl = null;
+      el("name").textContent = files.length > 1 ? `${files.length} files ready` : files[0].name;
+      el("txt").textContent = `${gb(got)} downloaded`;
+      el("cancel").textContent = "Discard";
+      el("cancel").onclick = () => { dl = null; bar.style.display = "none"; };
+      const save = document.createElement("button");
+      save.type = "button";
+      save.className = "fcBtn olGo";
+      save.textContent = files.length > 1 ? `Save ${files.length} files` : "Save";
+      save.onclick = async () => {
+        try {
+          if (navigator.canShare && navigator.canShare({ files })) await navigator.share({ files });
+          else for (const f of files) { const u = URL.createObjectURL(f); const l = document.createElement("a"); l.href = u; l.download = f.name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+          dl = null; bar.style.display = "none";
+        } catch (e) { if (e.name !== "AbortError") note_("Save: " + e.message); }  // AbortError = share sheet closed: keep them
+      };
+      bar.insertBefore(save, el("cancel"));
+    } catch (e) {
+      bar.style.display = "none";
+      note_(e.name === "AbortError" ? "Download cancelled." : "Download failed: " + e.message);
+      dl = null;
+    }
+  }
+
+  // The ticked takes and days as a list of takes: [{name, size, url}], in order, no duplicates.
+  async function selectedTakes() {
+    const out = [], seen = new Set();
+    const add = (folder, f) => {
+      const rel = (folder ? folder + "/" : "") + f.name;
+      if (seen.has(rel)) return;
+      seen.add(rel);
+      out.push({ name: f.name, size: f.size, url: "/offload/file?" + q({ src, path: rel }) });
+    };
+    const lists = {};
+    const listOf = async (folder) => (lists[folder] = lists[folder] || (await api("list?" + q({ src, path: folder }))));
+    for (const rel of [...chosen].sort()) {
+      const cut = rel.lastIndexOf("/");
+      const parent = cut < 0 ? "" : rel.slice(0, cut), name = rel.slice(cut + 1);
+      const pl = await listOf(parent);
+      if (pl.folders.some((f) => f.name === name)) { for (const f of (await listOf(rel)).files) add(rel, f); }
+      else { const f = pl.files.find((x) => x.name === name); if (f) add(parent, f); }
+    }
+    return out;
+  }
+
+  async function downloadSelected() {
+    if (!src || !chosen.size) return;
+    const btn = $("olDlSel");
+    btn.disabled = true;
+    try {
+      const items = await selectedTakes();
+      if (!items.length) { note("No takes in what's ticked."); return; }
+      if (withReport()) for (const f of window.__788report.files()) items.push({ name: f.name, size: f.size, file: f });
+      if (STANDALONE) { await inAppDownload(items); return; }
+      // ordinary browser: start each download in turn (the browser may ask once to allow several)
+      for (const it of items) {
+        const l = document.createElement("a");
+        const u = it.file ? URL.createObjectURL(it.file) : it.url;
+        if (it.file) setTimeout(() => URL.revokeObjectURL(u), 60000);
+        l.href = u; l.download = it.name; document.body.appendChild(l); l.click(); l.remove();
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+      note(`Started ${items.length} download${items.length === 1 ? "" : "s"}.`);
+    } catch (e) { note("Download: " + e.message); }
+    finally { btn.disabled = false; paintSide(); }
+  }
+
+  function chosenBytes() {
+    let n = 0;
+    for (const r of chosen) n += sizes.get(r) || 0;
+    return n;
+  }
+
+  function paintSide() {
+    // To: any drive except the one copying from. The 788T's own drive is offered last, and asks first.
+    const dests = [...((st && st.dests) || []), ...((st && st.sources) || [])].filter((d) => d.id !== src);
+    if (dest && !dests.some((d) => d.id === dest && d.mounted)) dest = null;
+    if (!dest) { const d = dests.find((d) => d.mounted && d.via !== "788T") || dests.find((d) => d.mounted); dest = d ? d.id : null; }
+    $("olDests").innerHTML = dests.length
+      ? dests.map((d) => `<label class="olDest"><input type="radio" name="olDest" value="${esc(d.id)}" ${d.id === dest ? "checked" : ""} ${d.mounted ? "" : "disabled"}>
+          <b>${esc(d.label)}</b> <span class="fcHint">${where(d)} · ${d.mounted ? (d.free != null ? gb(d.free) + " free of " + gb(d.size || 0) : gb(d.size || 0)) : d.error ? esc(d.error) : "ejected: unplug it"}` +
+          `${d.via === "788T" ? " · asks before writing" : ""}</span></label>`).join("")
+      : `<div class="fcHint">Plug a USB drive, stick or card reader into one of the Pi's <b>blue USB 3</b> ports.</div>`;
+    for (const r of document.querySelectorAll('#olDests input[name="olDest"]')) r.onchange = () => { dest = r.value; paintSide(); };
+    const job = (st && st.job) || {};
+    const n = chosen.size, bytes = chosenBytes(), d = dests.find((x) => x.id === dest);
+    const fromDrive = allDrives().find((x) => x.id === src);
+    if (intoDest !== dest) { into = null; intoDest = dest; picker = null; }
+    setHtml("olInto", d ? intoHtml(fromDrive, d) : "");
+    setHtml("olLog", logHtml(job));
+    if (job.running) {
+      const cur = document.querySelector("#olLog .on");
+      if (cur && cur.dataset.name !== lastCur) { lastCur = cur.dataset.name; cur.scrollIntoView({ block: "nearest" }); }
+    }
+    $("olSum").textContent = n ? `${n} chosen` + (bytes ? ` · ${gb(bytes)}` : "") : "Nothing chosen yet";
+    const copyBtn = $("olCopy");
+    copyBtn.textContent = d ? "Copy to " + d.label : "Copy";
+    copyBtn.disabled = busy || job.running || !n || !d || !src;
+    $("olDlSel").disabled = !n || !src || !!dl;
+    $("olInclWrap").style.display = window.__788report && window.__788report.hasTakes() ? "" : "none";
+    const prog = $("olProg");
+    prog.style.display = job.running ? "" : "none";
+    if (job.running) {
+      const pct = job.total_bytes ? (100 * job.done_bytes) / job.total_bytes : 0;
+      $("olBar").style.width = pct.toFixed(1) + "%";
+      const eta = job.eta != null ? (job.eta >= 90 ? Math.round(job.eta / 60) + " min" : job.eta + " s") + " left" : "";
+      $("olProgTxt").textContent = job.phase === "planning" ? "Preparing…"
+        : `${job.phase === "checking" ? "Checking" : "Copying"} ${job.current || ""} (${Math.min((job.done_files || 0) + 1, job.total_files || 0)} of ${job.total_files || 0})` +
+          (job.speed ? ` · ${(job.speed / 1e6).toFixed(0)} MB/s` : "") + (eta ? " · " + eta : "");
+    }
+    const res = $("olResult");
+    if (!job.running && job.phase === "done")
+      res.innerHTML = `${job.cancelled ? "<b>Stopped.</b> " : "✓ "}Copied and checked <b>${job.done_files || 0}</b> file${job.done_files === 1 ? "" : "s"}` +
+        (job.skipped ? `, ${job.skipped} already there` : "") + ` → ${esc(job.dest || "")}${job.dest_folder ? "/" + esc(job.dest_folder) : ""}` +
+        (job.manifest ? `<br>Checksum list: ${esc(job.manifest)}` : "") +
+        (job.conflict_count ? `<br><span class="olErr">${job.conflict_count} not copied: a different file with the same name is already there
+          (${esc((job.conflicts || []).slice(0, 3).join(", "))}${job.conflict_count > 3 ? "…" : ""}). Nothing was overwritten.</span>` : "");
+    else if (!job.running && job.phase === "failed") res.innerHTML = `<span class="olErr">Copy failed: ${esc(job.error || "")}</span>`;
+    else res.textContent = "";
+    $("olEject").disabled = job.running || !d || d.via === "788T";
+    $("olEject").textContent = d && d.via !== "788T" ? "Eject " + d.label : "Eject drive";
+    if (fromDrive && d) copyBtn.textContent = `Copy ${fromDrive.label} → ${d.label}`;
+    $("olRelease").disabled = job.running || !(st && st.sources.some((s) => s.mounted));
+  }
+
+  // ---- where on the destination the copies go ----
+  let into = null, intoDest = null, picker = null, lastCur = null;  // into: null = the default for this drive
+  const is788tDrive = (d) => d && (d.via === "788T" || /^788T/i.test(d.label || ""));
+  const safe = (n) => String(n || "").replace(/[\\/:*?"<>|]/g, "_").trim();
+  const intoNow = (from, to) => (into != null ? into : is788tDrive(to) ? "" : safe(from ? from.label : ""));
+  function setHtml(id, html) { const e = $(id); if (e && e._html !== html) { e._html = html; e.innerHTML = html; } }
+
+  function intoHtml(from, to) {
+    const t = intoNow(from, to);
+    let h = `<div class="olInto"><span class="olIntoLab">Into</span><span class="olIntoPath"><b>${esc(to.label)}</b> / ${t ? esc(t.split("/").join(" / ")) + " / " : ""}` +
+      `<i>day folder</i> / <i>take</i>${is788tDrive(to) && !t ? ' <span class="fcHint">(the 788T\'s own layout)</span>' : ""}</span>` +
+      `<button class="fcBtn" type="button" data-into="toggle">${picker ? "Close" : "Change"}</button></div>`;
+    if (!picker) return h;
+    const crumbs = picker.path ? picker.path.split("/") : [];
+    h += `<div class="olPick"><div class="olPickCrumb"><button class="fcBtn" type="button" data-into="go" data-path="">${esc(to.label)}</button>` +
+      crumbs.map((c, i) => ` / <button class="fcBtn" type="button" data-into="go" data-path="${esc(crumbs.slice(0, i + 1).join("/"))}">${esc(c)}</button>`).join("") + `</div>`;
+    h += picker.folders == null ? `<div class="fcHint">Reading…</div>`
+      : picker.missing ? `<div class="fcHint">New folder: it's made when the copy starts.</div>`
+      : picker.folders.length ? `<div class="olPickList">` + picker.folders.map((f) =>
+          `<button class="fcBtn" type="button" data-into="go" data-path="${esc((picker.path ? picker.path + "/" : "") + f)}">📁 ${esc(f)}</button>`).join("") + `</div>`
+      : `<div class="fcHint">No folders in here.</div>`;
+    h += `<div class="olPickBtns"><button class="fcBtn" type="button" data-into="new">＋ New folder</button>` +
+      `<button class="fcBtn olGo" type="button" data-into="use">Copy into ${picker.path ? "“" + esc(picker.path.split("/").pop()) + "”" : "the top of " + esc(to.label)}</button></div>`;
+    return h + `</div>`;
+  }
+
+  async function openPicker(path) {
+    picker = { path, folders: null };
+    paintSide();
+    try {
+      const j = await api("list?" + q({ src: dest, path }));
+      if (!picker || picker.path !== path) return;
+      picker.folders = (j.folders || []).map((f) => f.name);
+    } catch (e) {
+      if (!picker || picker.path !== path) return;
+      picker.folders = []; picker.missing = true;
+    }
+    paintSide();
+  }
+
+  function intoClick(ev) {
+    const b = ev.target.closest("[data-into]");
+    if (!b) return;
+    const act = b.dataset.into;
+    if (act === "toggle") {
+      if (picker) { picker = null; paintSide(); return; }
+      const to = allDrives().find((x) => x.id === dest), from = allDrives().find((x) => x.id === src);
+      const t = intoNow(from, to);
+      openPicker(t);
+    } else if (act === "go") openPicker(b.dataset.path);
+    else if (act === "new") {
+      const n = safe(prompt("New folder name"));
+      if (n && n !== "." && n !== "..") openPicker((picker.path ? picker.path + "/" : "") + n);
+    } else if (act === "use") { into = picker.path; picker = null; paintSide(); }
+  }
+
+  // ---- what the copy is doing, take by take ----
+  const LOGTXT = { waiting: ["·", "waiting"], copying: ["⟳", "copying…"], checking: ["⟳", "checking…"], done: ["✓", "copied and checked"],
+    skipped: ["=", "already there"], conflict: ["⚠", "different file with this name already there: not copied"], failed: ["✗", "check failed"] };
+  function logHtml(job) {
+    const log = job.log || [];
+    if (!log.length) return "";
+    const c = {};
+    for (const e of log) c[e.status] = (c[e.status] || 0) + 1;
+    const head = [c.done && `${c.done} copied`, c.skipped && `${c.skipped} already there`, c.conflict && `${c.conflict} not copied`,
+      c.failed && `${c.failed} failed`, (c.waiting || 0) + (c.copying || 0) + (c.checking || 0) ? `${(c.waiting || 0) + (c.copying || 0) + (c.checking || 0)} to go` : ""]
+      .filter(Boolean).join(" · ");
+    return `<div class="olLogHead">${esc(job.src || "")} → ${esc(job.dest || "")}${job.dest_folder ? " / " + esc(job.dest_folder) : ""}<span>${head}</span></div>` +
+      `<div class="olLogRows">` + log.map((e) => {
+        const [ic, tx] = LOGTXT[e.status] || ["", e.status];
+        const on = e.status === "copying" || e.status === "checking";
+        return `<div class="olLogRow s-${esc(e.status)}${on ? " on" : ""}" data-name="${esc(e.name)}"><span>${ic}</span><span>${esc(e.name)}</span><span>${gb(e.size || 0)}</span><span>${tx}</span></div>`;
+      }).join("") + `</div>`;
+  }
+
+  const withReport = () => !!(window.__788report && window.__788report.hasTakes() && $("olIncl") && $("olIncl").checked);
+
+  async function copy() {
+    if (!src || !dest || !chosen.size) return;
+    const to = allDrives().find((x) => x.id === dest), from = allDrives().find((x) => x.id === src);
+    const onto788t = to && to.via === "788T";
+    if (onto788t && !confirm(`Copy onto the 788T's own drive (${to.label})?\n\nThe takes go into its day folders, as the 788T ` +
+        `records them. Nothing on it is overwritten or deleted: a take that's already there is skipped.`)) return;
+    busy = true; paintSide();
+    const body = { src, dest, paths: [...chosen], allow_788t: onto788t };
+    if (into != null) body.into = into;
+    picker = null;
+    try {
+      if (withReport() && !onto788t) {  // the sound report goes into the day folder with the takes (not onto the 788T)
+        const days = [...new Set([...chosen].map((r) => r.split("/")[0]))];
+        for (const f of window.__788report.files()) {
+          const qy = { src, dest, folder: days.length === 1 ? days[0] : "", name: f.name };
+          if (into != null) qy.into = into;
+          const r = await fetch("/offload/put?" + q(qy), { method: "POST", body: f });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || j.ok === false) throw new Error("saving the report: " + (j.error || r.status));
+        }
+      }
+      await api("copy", body); note("");
+    }
+    catch (e) { note("Copy: " + e.message); }
+    busy = false;
+    poll();
+  }
+
+  async function poll() {
+    clearTimeout(pollT);
+    try {
+      st = await api("state");
+      const mounted = st.sources.filter((d) => d.mounted);
+      if (release === "releasing" && !st.sources.length) release = "released";  // in case the reply was missed
+      if (release === "released" && mounted.length) release = null;  // the 788T is back as a drive
+      const b = $("olBtn");
+      if (b) { b.style.display = "inline-block"; b.classList.toggle("on", mounted.length > 0 || !!(st.job && st.job.running)); }
+      if (open) {
+        if (!allDrives().some((d) => d.id === src)) {
+          // prefer the 788T itself; otherwise any drive (e.g. a card in a reader) can be browsed and copied from
+          const pick = mounted.find((d) => d.via === "788T") || allDrives()[0];
+          src = pick ? pick.id : null; listing = null; path = ""; chosen.clear(); if (src) load("");
+        }
+        renderSources();
+        if (!listing) renderList();
+        paintSide();
+      }
+    } catch (e) {
+      const b = $("olBtn");
+      if (b) b.style.display = "none";
+      if (open) note("The Pi's offload helper isn't answering.");
+    }
+    pollT = setTimeout(poll, open ? (st && st.job && st.job.running ? 700 : 2000) : 5000);
+  }
+
+  function show() { open = true; $("olWin").classList.add("open"); note(""); renderList(); paintSide(); if (src) load(path); poll(); }
+  function close() { open = false; $("olWin").classList.remove("open"); }
+
+  function start() { if (!build()) { setTimeout(start, 500); return; } poll(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 200));
+  else setTimeout(start, 200);
+})();
+
+
+/* Tab bar as icons with a short label under each (sketched by the user, like SD Remote's bottom bar), so all
+   nine fit across an iPhone in portrait: 1-8 (faders, was HOME), TC, Routing, OP, REC, Take List, Reports,
+   Monitoring, System. Tabs are found by the page they open; the REPORT button by its class. */
+(function () {
+  const svg = (body) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const ICONS = {
+    home: ["1-8", svg('<path d="M5 21V3M12 21V3M19 21V3"/><rect x="3" y="12" width="4" height="3" rx="0.8" fill="currentColor"/><rect x="10" y="6" width="4" height="3" rx="0.8" fill="currentColor"/><rect x="17" y="14" width="4" height="3" rx="0.8" fill="currentColor"/>')],
+    timecode: ["TC", svg('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>')],
+    routing: ["Routing", svg('<rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><circle cx="6" cy="6" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="18" r="1.4" fill="currentColor"/>')],
+    outputs: ["OP", svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>')],
+    recording: ["REC", svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>')],
+    files: ["Take List", svg('<rect x="3" y="10" width="18" height="11" rx="1.5"/><path d="M3 10l1.5-5 16-2.5.8 4.5z"/><path d="M8 4.3l2 4.5M13 3.5l2 4.6"/><path d="M7 15h10M7 18h6"/>')],
+    report: ["Reports", svg('<path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/>')],
+    monitoring: ["Monitoring", svg('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><rect x="2.5" y="14" width="4.5" height="7" rx="1.5"/><rect x="17" y="14" width="4.5" height="7" rx="1.5"/>')],
+    system: ["System", svg('<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>')],
+  };
+
+  function keyOf(b) {
+    if (b.classList.contains("srTabBtn") || b.classList.contains("srBtn")) return "report";
+    const m = /showTab\('(\w+)'\)/.exec(b.getAttribute("onclick") || "");
+    return m ? m[1] : null;
+  }
+
+  function iconize() {
+    const tabs = document.querySelector(".tabs");
+    if (!tabs) return;
+    let changed = false;
+    for (const b of tabs.querySelectorAll(":scope > button")) {
+      const k = keyOf(b), ic = k && ICONS[k];
+      if (!ic || b.dataset.icon === k) continue;
+      b.dataset.icon = k;
+      b.title = ic[0];
+      const short = { monitoring: "Monitor" }[k];  // narrow phones: the full word doesn't fit
+      b.innerHTML = `${ic[1]}<span class="tbLabel">${short ? `<span class="tbFull">${ic[0]}</span><span class="tbShort">${short}</span>` : ic[0]}</span>`;
+      changed = true;
+    }
+    tabs.classList.add("tbIcons");
+    if (changed) window.dispatchEvent(new Event("resize"));  // the bar's height changed: re-measure the layout
+  }
+
+  function start() {
+    // after the ROUTING and REPORT buttons have been added and moved
+    setTimeout(iconize, 600);
+    const tabs = document.querySelector(".tabs");
+    if (tabs) new MutationObserver(() => iconize()).observe(tabs, { childList: true });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+
+/* Display Units / Settings Unit only matter with several 788Ts linked over C.Link: moved from the bottom bar
+   to the end of the System tab (same controls, so they still work). */
+(function () {
+  function move() {
+    const sys = document.getElementById("systemSettings");
+    const a = document.querySelector(".multiUnitControl"), b = document.querySelector(".settingsTargetControl");
+    if (!sys || !a || !b) return false;
+    if (document.getElementById("sysUnits")) return true;
+    const box = document.createElement("div");
+    box.id = "sysUnits";
+    box.innerHTML = `<div class="sysUnitsHead">Several 788Ts linked by C.Link</div>
+      <div class="sysUnitsHint">Only needed with more than one 788T: how many units show on the main page, and which unit these settings tabs change.</div>`;
+    box.append(a, b);
+    sys.appendChild(box);
+    return true;
+  }
+  const start = () => { if (!move()) setTimeout(start, 500); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(start, 300));
+  else setTimeout(start, 300);
+})();
+
+/* Bottom bar: CONNECT in the exact centre with NR just to its right; Temp on the left, connection status and
+   USB / Wi-Fi on the right. CONNECT and NR sit in a full-width overlay grid (1fr | CONNECT | 1fr) so CONNECT
+   stays centred whatever is on either side. */
+(function () {
+  let tries = 0;
+  function place() {
+    const bar = document.getElementById("status"), conn = document.getElementById("connectButtons");
+    if (!bar || !conn) return setTimeout(place, 300);
+    const nr = document.getElementById("nrBtn");
+    if (!nr && ++tries < 20) return setTimeout(place, 300);  // NR's button is added a moment after load
+    let c = document.getElementById("sbCentre");
+    if (!c) { c = document.createElement("div"); c.id = "sbCentre"; c.innerHTML = "<span></span>"; bar.appendChild(c); }
+    c.appendChild(conn);
+    if (nr) { const r = document.createElement("div"); r.className = "sbRight"; r.appendChild(nr); c.appendChild(r); }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => setTimeout(place, 400));
+  else setTimeout(place, 400);
 })();

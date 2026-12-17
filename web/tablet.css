@@ -404,3 +404,288 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 #fc_knee button { font-size: 1.45vh; padding-left: 0.45vw; padding-right: 0.45vw; }
 .fcMixLim { padding: 0 0 0.4vh; }
 .fcMixLim .fcRow { max-width: 33%; }
+
+/* NOISE REDUCTION panel (Pi + Zoom F3) */
+#nrBtn { display: none; flex: 0 0 auto; margin-right: 0.8vw; font: bold 1.9vh Arial, sans-serif; padding: 0.6vh 1vw;
+  background: #000; color: #888; border: 2px solid #888; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+#nrBtn.on { background: #0a5; color: #fff; border-color: #0c6; }
+#nrWin {
+  display: none; position: fixed; z-index: 500; box-sizing: border-box;
+  left: calc(6px + var(--saL)); right: calc(var(--sdColW) + 1.4vw + var(--saR));
+  top: calc(var(--navH) + var(--sdHeadH) + 1vh); bottom: calc(var(--barH) + 0.6vh);
+  background: #1a1a1a; border: 2px solid #888; border-radius: 12px; padding: 0.8vh 1vw;
+  flex-direction: column; gap: 0.8vh; color: #ddd; font-family: Arial, sans-serif;
+}
+#nrWin.open { display: flex; }
+#nrWin .nrTitle { background: #0a5; }
+#nrNote { font: 1.8vh Arial, sans-serif; color: #fc6; }
+#nrWin .fcLab { min-width: 11vw; }
+#nrWin .nrWide { flex-basis: 11vw; }
+#nrWin.nrOff #nr_mix { opacity: 0.45; }
+.nrMeter { display: flex; align-items: center; gap: 0.8vw; min-height: 4.6vh; }
+.nrMLab { flex: 0 0 2vw; font: bold 1.8vh Arial, sans-serif; color: #bbb; text-align: center; }
+.nrBar { flex: 1 1 auto; height: 2.2vh; background: #333; border-radius: 3px; overflow: hidden; }
+.nrBar > span { display: block; height: 100%; width: 0; background: #2c2; transition: width 0.15s linear; }
+.nrBar > span.warm { background: #dc2; }
+.nrBar > span.hot { background: #e33; }
+@media (orientation: portrait) and (max-width: 760px) {
+  #nrWin { right: calc(6px + var(--saR)) !important; bottom: calc(var(--barH) + var(--sdTransH, 0px) + 0.6vh) !important;
+    top: calc(var(--navH) + var(--sdHeadH) + 0.6vh) !important; }
+  #nrWin .foBody { flex-direction: column; }
+  #nrWin .fcLab { min-width: 24vw; }
+  #nrWin .nrWide { flex-basis: 24vw; }
+  #nrBtn { font-size: 1.5vh; padding: 0.5vh 2vw; }
+}
+
+/* OFFLOAD panel (788T Mass Storage -> USB drive / Wi-Fi downloads) */
+#olBtn { display: none; flex: 0 0 auto; margin-right: 0.8vw; font: bold 1.9vh Arial, sans-serif; padding: 0.6vh 1vw;
+  background: #000; color: #888; border: 2px solid #888; border-radius: 8px; cursor: pointer; touch-action: manipulation; }
+#olBtn.on { background: #1565c0; color: #fff; border-color: #42a5f5; }
+#olWin {
+  display: none; position: fixed; z-index: 500; box-sizing: border-box;
+  left: calc(6px + var(--saL)); right: calc(var(--sdColW) + 1.4vw + var(--saR));
+  top: calc(var(--navH) + var(--sdHeadH) + 1vh); bottom: calc(var(--barH) + 0.6vh);
+  background: #1a1a1a; border: 2px solid #888; border-radius: 12px; padding: 0.8vh 1vw;
+  flex-direction: column; gap: 0.8vh; color: #ddd; font-family: Arial, sans-serif;
+}
+#olWin.open { display: flex; }
+#olWin .olTitle { background: #1565c0; }
+#olNote { font: 1.8vh Arial, sans-serif; color: #fc6; }
+#olWin .olList { flex: 1.5 1 0; min-height: 0; }
+#olWin .olSide { flex: 1 1 0; gap: 0.8vh; }
+.olCrumb { display: flex; align-items: center; gap: 0.8vw; min-height: 4.6vh; font: 1.9vh Arial, sans-serif; color: #fff; flex-wrap: wrap; }
+.olRows { flex: 1 1 auto; overflow-y: auto; min-height: 0; border-top: 1px solid #2c2c2c; -webkit-overflow-scrolling: touch; }
+.olRow { display: flex; align-items: center; gap: 0.8vw; min-height: 5.6vh; border-bottom: 1px solid #2c2c2c; }
+.olRow input[type=checkbox] { width: 2.8vh; height: 2.8vh; flex: 0 0 auto; accent-color: #42a5f5; }
+.olOpen { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; text-align: left;
+  background: none; border: none; color: inherit; padding: 0.4vh 0; cursor: pointer; }
+.olName { font: bold 1.9vh Arial, sans-serif; color: #fff; }
+.olSub { font: 1.5vh Arial, sans-serif; color: #999; }
+.olSize { flex: 0 0 auto; font: 1.7vh Arial, sans-serif; color: #ccc; min-width: 5vw; text-align: right; }
+.olSpecial .olName { color: #aaa; font-weight: normal; }
+.olDl { flex: 0 0 auto; text-decoration: none; font: bold 1.9vh Arial, sans-serif; color: #fff; white-space: nowrap;
+  background: #0d47a1; border: 2px solid #42a5f5; border-radius: 8px; padding: 1vh 1.2vw; margin: 0.4vh 0; touch-action: manipulation; }
+.olDl:active { background: #1976d2; }
+.olSelAll { margin-left: auto; }
+.olEmpty { padding: 2vh 1vw; font: 1.8vh Arial, sans-serif; color: #bbb; line-height: 1.5; }
+.olDest { display: flex; align-items: center; gap: 0.6vw; min-height: 4.6vh; font: 1.8vh Arial, sans-serif; flex-wrap: wrap; }
+.olDest input { width: 2.6vh; height: 2.6vh; accent-color: #42a5f5; }
+.olSum { font: 1.7vh Arial, sans-serif; color: #ccc; }
+.olGo { background: #1565c0 !important; color: #fff !important; border-color: #42a5f5 !important; padding: 1vh 1.4vw !important; }
+.olGo:disabled, #olWin .fcBtn:disabled { opacity: 0.4; }
+.olProg { display: none; }
+.olProg .nrBar { height: 2.4vh; margin: 0.4vh 0; }
+.olProg .nrBar > span { background: #42a5f5; }
+.olResult { color: #9e9; font-size: 1.7vh; }
+.olErr { color: #f66; }
+.olFinish { display: flex; gap: 0.8vw; flex-wrap: wrap; }
+@media (orientation: portrait) and (max-width: 760px) {
+  #olWin { right: calc(6px + var(--saR)) !important; bottom: calc(var(--barH) + var(--sdTransH, 0px) + 0.6vh) !important;
+    top: calc(var(--navH) + var(--sdHeadH) + 0.6vh) !important; }
+  #olWin .foBody { flex-direction: column; overflow-y: auto; }
+  #olWin .olList { flex: 0 0 auto; }
+  .olRows { max-height: 45vh; }
+  .olSize { min-width: 14vw; }
+  .olDl { font-size: 1.7vh; padding: 1.2vh 2.4vw; }
+  #olBtn { font-size: 1.5vh; padding: 0.5vh 2vw; }
+}
+.olSrcs { display: flex; gap: 0.6vw; flex-wrap: wrap; }
+.olSrcs:empty { display: none; }
+.olSrcs button { font: bold 1.8vh Arial, sans-serif; padding: 0.5vh 1vw; border-radius: 8px; border: 2px solid #555; background: #000; color: #aaa; }
+.olSrcs button span { display: block; font: 1.3vh Arial, sans-serif; color: #888; }
+.olSrcs button.on { background: #1565c0; color: #fff; border-color: #42a5f5; }
+.olSrcs button.on span { color: #cde; }
+.olBig { font-size: 2.2vh !important; color: #fff !important; }
+.olBig ol { margin: 1.4vh 0 0 0; padding-left: 2.4vh; line-height: 1.8; }
+.olDlHint { padding: 1vh 0.5vw; }
+.olDlBar { display: flex; align-items: center; gap: 0.8vw; flex-wrap: wrap; padding: 0.8vh 0; border-top: 1px solid #2c2c2c; }
+.olDlBar .nrBar { flex: 1 1 12vw; height: 2vh; }
+.olDlBar .nrBar > span { background: #42a5f5; }
+.olDlName { font: bold 1.7vh Arial, sans-serif; color: #fff; }
+.olDlSel { width: 100%; cursor: pointer; }
+.olDlSel:disabled { opacity: 0.4; }
+.olFromLab { font: bold 1.6vh Arial, sans-serif; color: #888; align-self: center; margin-right: 0.3vw; }
+.olInto { display: flex; align-items: center; gap: 0.6vw; margin: 0.6vh 0; font-size: 1.7vh; }
+.olIntoLab { color: #888; font-weight: bold; }
+.olIntoPath { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.olPick { border: 1px solid #444; border-radius: 0.6vh; padding: 0.6vh; margin-bottom: 0.6vh; background: #111; }
+.olPickCrumb { font-size: 1.6vh; margin-bottom: 0.5vh; }
+.olPickCrumb .fcBtn { padding: 0.2vh 0.5vw; }
+.olPickList { display: flex; flex-direction: column; gap: 0.4vh; max-height: 22vh; overflow-y: auto; }
+.olPickList .fcBtn { text-align: left; }
+.olPickBtns { display: flex; gap: 0.6vw; margin-top: 0.6vh; }
+.olPickBtns .olGo { flex: 1; }
+.olLog { font-size: 1.5vh; margin: 0.6vh 0; }
+.olLogHead { display: flex; justify-content: space-between; gap: 0.6vw; color: #ccc; margin-bottom: 0.3vh; }
+.olLogHead span { color: #9e9; }
+.olLogRows { max-height: 24vh; overflow-y: auto; border: 1px solid #333; border-radius: 0.5vh; }
+.olLogRow { display: grid; grid-template-columns: 1.6em 1fr auto auto; gap: 0.6vw; padding: 0.25vh 0.4vw; border-bottom: 1px solid #222; color: #bbb; }
+.olLogRow > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.olLogRow > span:nth-child(3) { color: #888; }
+.olLogRow.on { background: #0d2a4a; color: #fff; }
+.olLogRow.s-done > span:first-child, .olLogRow.s-done > span:last-child { color: #9e9; }
+.olLogRow.s-skipped { color: #888; }
+.olLogRow.s-conflict, .olLogRow.s-failed { color: #ffb74d; }
+.olLogRow.s-failed { color: #ef5350; }
+.olQuick { display: flex; align-items: center; gap: 0.6vw; flex-wrap: wrap; margin: 0.3vh 0 0.6vh; }
+.olQuick:empty { display: none; }
+.olQuick .fcBtn { font-size: 1.8vh; padding: 0.6vh 1vw; }
+.olPart { color: #42a5f5; }
+/* The drive browser inside the Sound Report page (section 3) */
+#olWin.olEmbed { display: flex; position: static; z-index: auto; height: 72vh; background: none; border: none; padding: 0; }
+#olWin.olEmbed #olNote:empty { display: none; }
+.olIncl { display: flex; align-items: center; gap: 0.6vw; font: 1.8vh Arial, sans-serif; color: #ddd; }
+.olIncl input { width: 2.6vh; height: 2.6vh; accent-color: #42a5f5; }
+@media (orientation: portrait) and (max-width: 760px) {
+  #olWin.olEmbed { height: auto; }
+  #olWin.olEmbed .foBody { overflow: visible; }
+}
+/* TAKE LIST (was FILES), like SD Remote: a list page, and an info page per take opened by tapping it */
+.takeBrowser .takeBrowserList { width: 100%; background: #fff; border-color: #444; }
+.takeBrowser .takeBrowserDetails { display: none; background: #2a2a2a; }
+.takeBrowser.tbDetail .takeBrowserList { display: none; }
+.takeBrowser.tbDetail .takeBrowserDetails { display: block; }
+.takeBrowserList .takeBrowserButtonRow { background: #2a2a2a; margin: -0.8vh -0.8vh 0; padding: 0.8vh; }
+#takeBrowserList { gap: 0 !important; }
+.tlRow { display: flex; align-items: center; gap: 1.4vw; width: 100%; box-sizing: border-box; background: #fff; color: #000;
+  border-bottom: 1px solid #ddd; padding: 1.6vh 1.4vw; min-height: 9vh; cursor: pointer; touch-action: manipulation; }
+.tlRow:active, .tlRow.active { background: #e8eef5; }
+.tlText { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.4vh; }
+.tlText b { font: bold 3vh Arial, sans-serif; }
+.tlSub { font: 2.6vh Arial, sans-serif; color: #000; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tlTag { flex: 0 0 auto; font: bold 2.6vh Arial, sans-serif; }
+.tlInfo { flex: 0 0 auto; width: 6.4vh; height: 6.4vh; border-radius: 50%; border: none; background: #8a8a8a; color: #fff;
+  font: italic bold 4vh Georgia, serif; line-height: 1; padding: 0; cursor: pointer; }
+.tlNext { background: #444; color: #f39c33; cursor: default; }
+.tlNext .tlSub { color: #bbb; font-size: 1.9vh; }
+.tlNext .tlInfo { background: #fff; color: #333; }
+.tlEmpty { padding: 2vh 1.4vw; color: #555; font-size: 2.2vh; background: #fff; }
+.tdBar { display: flex; align-items: center; gap: 1vw; flex-wrap: wrap; padding: 0 0 1vh; margin-bottom: 1vh; }
+.tdTitle { flex: 1 1 20vw; display: flex; flex-direction: column; font: bold 3vh Arial, sans-serif; color: #fff; min-width: 0; overflow-wrap: anywhere; }
+.tdTitle small { font-size: 1.8vh; color: #aaa; font-weight: normal; }
+.tdBar button { min-width: 6vh; }
+.tdBar button:disabled { opacity: 0.35; }
+.tdField { display: flex; align-items: flex-start; gap: 0.6vw; width: 100%; box-sizing: border-box; text-align: left;
+  background: #444; color: #fff; border: none; border-bottom: 0.8vh solid #2a2a2a; padding: 1.8vh 1.4vw; font: 3vh Arial, sans-serif; cursor: pointer; }
+.tdField b { flex: 0 0 auto; }
+.tdField span { min-width: 0; overflow-wrap: anywhere; }
+.tdField.readonly { cursor: default; background: #333; color: #bbb; font-size: 2.4vh; }
+.tdField.tdNotes { min-height: 16vh; }
+.tdTracks { background: #444; padding: 1vh 1.4vw; margin-top: 0.2vh; }
+.tdTrack { display: grid; grid-template-columns: 8vw 1fr; gap: 2vw; width: 100%; text-align: left; background: none; border: none;
+  color: #fff; font: 3vh Arial, sans-serif; padding: 1.2vh 0; cursor: pointer; }
+.tdTrack b { text-align: right; }
+.tdTrack .unnamed { color: #999; font-style: italic; }
+.tdEmpty { color: #bbb; font-size: 2.2vh; padding: 1vh 0; }
+.tdHint { font-size: 1.8vh; color: #999; margin: 1.2vh 0 0; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .tlText b, .tdField, .tdTrack { font-size: 2.4vh; }
+  .tlSub, .tlTag { font-size: 2vh; }
+  .tdTrack { grid-template-columns: 14vw 1fr; }
+}
+.tdEdit { cursor: default; align-items: center; }
+.tdEdit input, .tdEdit textarea { flex: 1 1 auto; min-width: 0; background: #2a2a2a; color: #fff; border: 2px solid #666; border-radius: 6px;
+  font: 3vh Arial, sans-serif; padding: 0.6vh 0.8vw; }
+.tdEdit.tdNotes { align-items: flex-start; }
+.tdEdit textarea { min-height: 12vh; resize: vertical; }
+.tdNextTitle { color: #f39c33; }
+.tnSave { border-color: #f39c33 !important; color: #f39c33 !important; }
+@media (orientation: portrait) and (max-width: 760px) { .tdEdit input, .tdEdit textarea { font-size: 2.4vh; } }
+.tiBox { background: #444; padding: 1.4vh 1.4vw; }
+.tiRow { display: grid; grid-template-columns: 1fr 1.3fr; gap: 0.4vw; font: 3vh Arial, sans-serif; padding: 1.3vh 0; color: #fff; }
+.tiRow b { color: #6fdc6f; text-align: right; font-weight: normal; }
+@media (orientation: portrait) and (max-width: 760px) { .tiRow { font-size: 2.4vh; grid-template-columns: 1fr 1.4fr; } }
+/* Icon tab bar: all tabs fit across, icon over a short label */
+.tabs.tbIcons { display: flex !important; flex-wrap: nowrap !important; overflow: hidden !important; justify-content: stretch !important; }
+.tabs.tbIcons > button { flex: 1 1 0 !important; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.3vh; padding: 0.6vh 0.2vw !important; font-size: 0 !important; color: #bbb; }
+.tabs.tbIcons > button * { pointer-events: none; }  /* the app marks the tapped element as the active tab */
+.tabs.tbIcons > button svg { width: auto; height: 3.4vh; display: block; }
+.tabs.tbIcons > button .tbLabel { font: min(1.8vh, 1.9vw) Arial, sans-serif; white-space: nowrap; letter-spacing: -0.01em; }
+.tabs.tbIcons > button.active { color: #fff; background: #444; }
+.tabs.tbIcons > button[data-icon="recording"] svg circle:last-child { color: #e53935; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .tabs.tbIcons > button { padding: 0.6vh 0 !important; border-width: 2px !important; }
+  .tabs.tbIcons > button svg { height: 3vh; }
+  .tabs.tbIcons > button .tbLabel { font-size: min(1.5vh, 2.3vw); }
+}
+.tabs.tbIcons .tbShort { display: none; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .tabs.tbIcons .tbFull { display: none; }
+  .tabs.tbIcons .tbShort { display: inline; }
+}
+/* The link / version badge sat on the System tab: put it just above the bottom bar instead */
+#cl788-link-badge { top: auto !important; bottom: calc(var(--barH, 6vh) + var(--sdTransH, 0px) + 2px) !important;
+  right: calc(var(--sdColW, 0px) + 1.6vw + var(--saR, 0px)) !important; font-size: 10px !important; }
+/* Timecode row: INT / CF / EXT on the left, the timecode (narrower), S.Rate / Bits / fps on the right */
+#sdTcRow { display: flex; align-items: center; justify-content: center; gap: 1.4vw; min-width: 0; }
+#sdTcRow > .mediaStatusGroup { display: flex !important; flex-direction: column; align-items: flex-start; gap: 0.2vh !important; font-size: 2vh !important; }
+#sdTcRow .mediaStatusItem { min-width: 0 !important; justify-content: flex-start; font-size: 2vh !important; line-height: 1.15; }
+#sdTcRow > #sdInfo { flex-direction: column; align-items: flex-end; gap: 0.2vh; }
+#sdTcRow > #sdInfo > .livestat { line-height: 1.15; white-space: nowrap; }
+#sdCentre #sdTcRow > #tc { width: auto !important; font-size: min(7.2vh, 4.6vw) !important; line-height: 1; white-space: nowrap; }
+@media (orientation: portrait) and (max-width: 760px) {
+  #sdTcRow { gap: 2.4vw; }
+  #sdCentre #sdTcRow > #tc { font-size: min(10vw, 5.6vh) !important; }
+  #sdTcRow > .mediaStatusGroup, #sdTcRow .mediaStatusItem, #sdTcRow > #sdInfo > .livestat { font-size: 1.5vh !important; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #sdTcRow > .mediaStatusGroup, #sdTcRow .mediaStatusItem, #sdTcRow > #sdInfo > .livestat { font-size: 2.4vh !important; }
+}
+/* Display Units / Settings Unit, now in the System tab */
+#sysUnits { margin-top: 3vh; padding-top: 1.6vh; border-top: 1px solid #333; display: flex; flex-wrap: wrap; align-items: center; gap: 1.2vh 3vw; }
+#sysUnits .sysUnitsHead { flex: 1 0 100%; font: bold 2.4vh Arial, sans-serif; color: #ddd; }
+#sysUnits .sysUnitsHint { flex: 1 0 100%; font: 1.8vh Arial, sans-serif; color: #888; }
+#sysUnits .multiUnitControl, #sysUnits .settingsTargetControl { display: flex !important; align-items: center; gap: 1vw; font-size: 2.2vh; color: #ddd; }
+#sysUnits select { font-size: 2.2vh; }
+/* Bottom bar: Temp in a little from the left, CONNECT centred, NR to its right, status + USB/Wi-Fi on the right */
+.statusbar #unitTempDisplay { margin-left: 2vw; }
+#sbCentre { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; pointer-events: none; }
+#sbCentre > * { pointer-events: auto; }
+#sbCentre > span { pointer-events: none; }
+#sbCentre > .sbRight { justify-self: start; display: flex; align-items: center; padding-left: 1vw; pointer-events: none; }
+#sbCentre > .sbRight > * { pointer-events: auto; }
+#sbCentre #nrBtn { margin-right: 0; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .statusbar #unitTempDisplay { margin-left: 1vw; }
+  #sbCentre > .sbRight { padding-left: 1.5vw; }
+}
+/* Noise reduction section in the fat channel of the loop's return input (input 8 by default) */
+#fcInputView { flex-wrap: wrap; align-content: flex-start; }
+.fcNr { flex: 1 0 100%; box-sizing: border-box; margin-top: 0.6vh; background: #0f1a12; border: 1px solid #1f5a33; border-radius: 10px; padding: 0.4vh 0.8vw 0.6vh; }
+.fcNrHead { display: flex; align-items: center; gap: 1vw; }
+.fcNrTitle { font: bold 2vh Arial, sans-serif; color: #5d5; }
+.fcNrTitle i { font-size: 1.3vh; color: #888; font-style: normal; border: 1px solid #555; border-radius: 3px; padding: 0 0.3vw; margin-left: 0.3vw; }
+.fcNrHead .fcSw { margin-left: 0; }
+.fcNrHead .fcSw.on { background: #0a5; }
+.fcNrBody { display: flex; gap: 1.4vw; }
+.fcNr .fcLab { flex-basis: 9vw; }
+.fcNr .nrWide { flex-basis: 8vw; }
+.fcNr.nrOff #nr_mix { opacity: 0.45; }
+.fcNr .fcSel { font: bold 1.9vh Arial, sans-serif; background: #000; color: #fff; border: 2px solid #777; border-radius: 6px; padding: 0.3vh 0.4vw; }
+.fcNrAbout summary { font: 1.6vh Arial, sans-serif; color: #888; cursor: pointer; padding-top: 0.4vh; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .fcNrBody { flex-direction: column; }
+  .fcNr .fcLab { flex-basis: 24vw; }
+  .fcNr .nrWide { flex-basis: 18vw; }
+}
+/* NR meters: zones fixed along the bar, a cover hides the unlit part, peak-hold tick, CLIP light */
+.fcNr .nrBar.nrZ { position: relative; display: flex; justify-content: flex-end;
+  background: linear-gradient(to right, #1fae3a 0%, #1fae3a 80%, #d8c21e 80%, #d8c21e 95%, #e33 95%, #e33 100%); }
+.fcNr .nrBar.nrZ > span { width: 100%; background: #2a2a2a !important; transition: width 0.12s linear; }
+.fcNr .nrHold { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -3px; background: #9f9; }
+.fcNr .nrHold.warm { background: #ff6; }
+.fcNr .nrHold.hot { background: #f66; }
+.fcNr .nrClip { flex: 0 0 auto; font: bold 1.4vh Arial, sans-serif; color: #555; border: 1px solid #444; border-radius: 3px; padding: 0.1vh 0.3vw; }
+.fcNr .nrClip.on { color: #fff; background: #e33; border-color: #f66; }
+.fcNr .nrScale { display: flex; align-items: center; gap: 0.8vw; height: 2vh; }
+.fcNr .nrScale > span:first-child { flex: 0 0 2vw; }
+.fcNr .nrScale > div { flex: 1 1 auto; position: relative; height: 100%; }
+.fcNr .nrScale > span:nth-child(3) { flex: 0 0 6vw; }
+.fcNr .nrScale > span:nth-child(4) { flex: 0 0 3.2vw; }
+.fcNr .nrScale b { position: absolute; transform: translateX(-50%); font: 1.2vh Arial, sans-serif; color: #888; }
+.fcNr .nrScale b:last-child { transform: translateX(-100%); }
+.fcNr .nrToneBtn { flex: 0 0 auto; font: bold 1.8vh Arial, sans-serif; padding: 0.6vh 1vw; background: #000; color: #ddd; border: 2px solid #777; border-radius: 7px; }
+.fcNr .nrToneBtn.on { background: #c60; color: #fff; border-color: #f93; animation: nrTone 1s ease-in-out infinite alternate; }
+@keyframes nrTone { from { opacity: 1; } to { opacity: 0.7; } }
+.fcNr.nrTone { border-color: #c60; }

@@ -32,6 +32,7 @@ import logging
 import os
 import struct
 import threading
+import time
 from pathlib import Path
 
 import serial  # pyserial
@@ -265,12 +266,110 @@ class Bridge:
             await ws.send_str(json.dumps({"id": rid, "ok": False, "error": str(e)}))
 
 
+# ---- noise reduction (optional: 788t-nr.service with a Zoom F3 on the Pi) ----
+NR_DEFAULTS = {"nr": 1, "atten": 12.0, "mix": 1.0, "gain": 0.0, "tone": 0.0}
+
+
+def nr_paths(args):
+    state = args.nr_ctl or os.path.join(os.environ.get("STATE_DIRECTORY", "/var/lib/788t-bridge"), "nr.ctl")
+    return state, args.nr_status
+
+
+def nr_read_settings(ctl):
+    out = dict(NR_DEFAULTS)
+    try:
+        for line in Path(ctl).read_text().splitlines():
+            k, _, v = line.partition("=")
+            if k in out:
+                out[k] = float(v)
+    except (OSError, ValueError):
+        pass
+    out["nr"] = int(out["nr"] >= 0.5)
+    return out
+
+
+async def nr_get(request):
+    """Settings plus live levels. available: the loop is running (F3 plugged in, service on)."""
+    args = request.app["args"]
+    ctl, status = nr_paths(args)
+    res = {"available": False, **nr_read_settings(ctl)}
+    try:
+        st = os.stat(status)
+        live = json.loads(Path(status).read_text())
+        res["available"] = bool(live.get("running")) and time.time() - st.st_mtime < 2
+        if res["available"]:
+            res.update({k: live[k] for k in ("in", "out", "dropouts", "device", "tone") if k in live})
+    except (OSError, ValueError):
+        pass
+    return web.json_response(res, headers={"Cache-Control": "no-store"})
+
+
+async def nr_post(request):
+    """Change settings: any of {"nr": 0|1, "atten": 0..100 dB (100 = no cap), "mix": 0..1, "gain": -40..30}.
+    Setting atten without mix sets mix to 1: the cap replaces blending as the amount control."""
+    args = request.app["args"]
+    ctl, _ = nr_paths(args)
+    try:
+        body = await request.json()
+        cur = nr_read_settings(ctl)
+        if "nr" in body:
+            cur["nr"] = 1 if body["nr"] else 0
+        if "atten" in body:
+            cur["atten"] = min(100.0, max(0.0, float(body["atten"])))
+            if "mix" not in body:
+                cur["mix"] = 1.0
+        if "mix" in body:
+            cur["mix"] = min(1.0, max(0.0, float(body["mix"])))
+        if "gain" in body:
+            cur["gain"] = min(30.0, max(-40.0, float(body["gain"])))
+        if "tone" in body:  # test tone level in dBFS (-60..-1), 0 = off; the loop stops it after 2 minutes
+            t = float(body["tone"])
+            cur["tone"] = t if -60.0 <= t < 0 else 0.0
+        tmp = ctl + ".tmp"
+        Path(tmp).write_text("nr=%d\natten=%.1f\nmix=%.3f\ngain=%.1f\ntone=%.1f\n" % (cur["nr"], cur["atten"], cur["mix"], cur["gain"], cur["tone"]))
+        os.replace(tmp, ctl)  # the loop never sees a half-written file
+    except (OSError, ValueError, TypeError) as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    return web.json_response({"ok": True, **cur})
+
+
+# ---- offload (788T in Mass Storage mode): passed through to offload.py on 127.0.0.1:8791 ----
+OFFLOAD_URL = "http://127.0.0.1:8791"
+
+
+async def offload_proxy(request):
+    import aiohttp
+    tail = request.match_info["tail"]
+    headers = {k: v for k, v in request.headers.items() if k.lower() in ("range", "content-type")}
+    body = await request.read() if request.method == "POST" else None
+    timeout = aiohttp.ClientTimeout(total=None, sock_connect=3)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.request(request.method, f"{OFFLOAD_URL}/{tail}", params=request.query,
+                                 data=body, headers=headers) as r:
+                out = web.StreamResponse(status=r.status)
+                for k in ("Content-Type", "Content-Length", "Content-Disposition", "Content-Range",
+                          "Accept-Ranges", "Last-Modified", "ETag"):
+                    if k in r.headers:
+                        out.headers[k] = r.headers[k]
+                out.headers["Cache-Control"] = "no-store"
+                await out.prepare(request)
+                async for chunk in r.content.iter_chunked(256 * 1024):
+                    await out.write(chunk)
+                await out.write_eof()
+                return out
+    except aiohttp.ClientConnectorError:
+        return web.json_response({"ok": False, "error": "offload helper not running"}, status=503)
+
+
 def main():
     p = argparse.ArgumentParser(description="788T USB-serial to Wi-Fi bridge")
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8788)
     p.add_argument("--device", help="serial device (default: auto-detect CP210x)")
     p.add_argument("--baud", type=int, help="force a baud rate instead of what the page asks for (testing only)")
+    p.add_argument("--nr-ctl", help="noise-reduction settings file (default: the service's state folder)")
+    p.add_argument("--nr-status", default="/run/788t-nr/status.json", help="noise-reduction loop's status file")
     p.add_argument("--app", default=str(HERE / "app"),
                    help="folder with the built tablet app (index.html, manifest, icons)")
     args = p.parse_args()
@@ -278,6 +377,7 @@ def main():
 
     bridge = Bridge(args)
     app = web.Application()
+    app["args"] = args
     app.on_startup.append(bridge.on_startup)
     app.router.add_get("/", bridge.index)
     app.router.add_get("/index.html", bridge.index)
@@ -312,6 +412,9 @@ def main():
         return web.Response(text="ok")
     app.router.add_post("/clientlog", clientlog)
     app.router.add_get("/ws", bridge.ws_handler)
+    app.router.add_get("/nr", nr_get)
+    app.router.add_post("/nr", nr_post)
+    app.router.add_route("*", "/offload/{tail:.*}", offload_proxy)
     web.run_app(app, host=args.host, port=args.port, print=lambda *_: log.info("listening on :%d", args.port))
 
 

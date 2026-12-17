@@ -25,14 +25,15 @@ Wi-Fi links, and the features below on top of it.
 | **Fat channel** (tap a channel letter) | **Routing** |
 | ![Outputs page with strips, meters, level and sources](images/outputs.jpg) | ![Sound Report](images/sound-report.jpg) |
 | **Outputs** | **Sound Report** |
-| ![Files: the 788T's take list with metadata](images/files.jpg) | |
-| **Files** | |
+| ![Take List: the 788T's takes with metadata](images/files.jpg) | |
+| **Take List** | |
 
 All screenshots are from an iPad over Wi-Fi through the Pi bridge, connected to a real 788T.
 
 ## Features
-- **SD Remote-style layout:** top bar with Current / Next take (scene, take and notes edited in place),
-  timecode, sample rate / bit depth / fps and A. Time; horizontal L/R meters; a transport column (Record, False take,
+- **SD Remote-style layout:** an icon tab bar (1-8, TC, Routing, OP, REC, Take List, Reports, Monitoring, System)
+  that fits across a phone; top bar with Current / Next take (scene, take and notes edited in place), timecode with
+  the record media (INT / CF / EXT) on one side and sample rate / bit depth / fps on the other, and A. Time; horizontal L/R meters; a transport column (Record, False take,
   Stop, Play, Slate up, Tone) that stays on screen on every tab.
 - **Channel strips:** name (edit in place), meter, ARM, MUTE, and tap the letter box for the **fat channel**.
 - **Fat channel** per track, following your input routing: source Mic / Line / AES, 48V, low cut (40–320 Hz,
@@ -46,10 +47,23 @@ All screenshots are from an iPad over Wi-Fi through the Pi bridge, connected to 
   inputs, or of tracks, or of headphone L/R, as the 788T allows).
 - **Front-panel changes show up by themselves** (the 788T's change report: take edits, arming, routing).
 - **Playback timecode** shows the playing file's TC (correct for older takes too).
-- **Sound Report:** read the takes from the 788T (or WAV headers from a card reader) and **share a PDF, a CSV or
-  both** (A4 landscape PDF made in the app; episode/scene/slate columns; daily-folder blocks).
-- Files list, recording settings (Record Media fixed: it's setting 74), timecode, headphone modes, system.
+- **Take List** like SD Remote's: the Next take on top (editable), then the takes newest first. Tap a take to edit
+  its scene, take, notes and track names; tap its **i** for a read-only info page (start TC, Circled, Wild, and the
+  file's length, date and format once its card has been read on the Reports page).
+- **Reports**, one page for the end of a roll:
+  1. **Read the card:** the 788T's own CF card or internal drive (Pi bridge, 788T in Mass Storage), a card reader,
+     or the 788T's take list.
+  2. **Report (optional):** **share a PDF, a CSV or both** (A4 landscape PDF made in the app; episode/scene/slate
+     columns; daily-folder blocks).
+  3. **Deliver the roll:** put the report on the card, or send the takes plus the report to the phone (for AirDrop
+     or upload). With the Pi bridge, **copy takes between drives**: the 788T's internal drive and CF card, and USB
+     drives on the Pi, with quick picks (today, last 24 / 48 hours), every copy read back and checked, and nothing
+     ever overwritten. Writing to the 788T's own drives always asks first.
+  4. **Email the report** through the share sheet to a saved list (production, assistant editor, line producer...).
+  5. **Finish:** eject backup drives and release the 788T back to remote control.
+- Recording settings (Record Media fixed: it's setting 74), timecode, headphone modes, system.
 - One app for USB and Wi-Fi (switch next to Connect); it works offline once installed.
+- Several 788Ts on C.Link: **Display Units** and **Settings Unit** are at the bottom of the System tab.
 - **Phones:** a dedicated portrait layout (big timecode, transport row at the bottom, swipeable channel strips) and
   larger text in landscape.
 
@@ -110,6 +124,11 @@ data*). Type the address in full, `http://10.42.0.1/`, in Chrome.
   an OTG adapter plus a USB-A to USB-B cable. Power the Zero from its **PWR** port.
 - Its Wi-Fi is 2.4 GHz only. `install.sh` notices and makes a 2.4 GHz hotspot (channel 6).
 - The original single-core Pi Zero W will probably work but slowly; the plain Pi Zero (no Wi-Fi) can't.
+
+**Reading the 788T's drives** (Reports page, Pi bridge only): on the 788T set **Connection Mode** to **Connect as
+Mass Storage**; the Pi then sees its internal drive and CF card (the card must be seated fully). The drives are
+read-only except for copies you confirm. When done, tap **Release 788T**, set Connection Mode back to
+**USB/WaveAgent** and replug the USB cable to use the remote again.
 
 Updating the Pi later: copy the new `pi/` folder over and run `bash ~/788t-bridge/deploy.sh` (app files need no
 restart; the bridge restarts only when `bridge.py` changed).

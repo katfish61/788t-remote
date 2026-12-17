@@ -729,6 +729,206 @@ async function refreshLimiterExtras() {
 
 """, "limiter refresh")
 
+# TAKE LIST (was FILES), laid out like SD Remote: one page listing the takes, and a page per take with all its
+# information, editable, opened by tapping a take. Reuses the original's take reading and editing.
+patch("""<button style="font-size: 4vh;" onclick="showTab('files')">FILES</button>""",
+      """<button style="font-size: 4vh;" onclick="showTab('files')">TAKE LIST</button>""", "Take List tab name")
+
+def replace_fn(sig, new, what):
+    global html
+    if html.count(sig) != 1:
+        sys.exit(f"Could not replace {what}: the original has changed.")
+    a = html.index(sig)
+    b = html.index("\n}\n", a) + 3
+    html = html[:a] + new.strip("\n") + "\n" + html[b:]
+
+replace_fn("function renderTakeBrowserList() {", r"""
+function renderTakeBrowserList() {
+  const list = document.getElementById("takeBrowserList");
+  if (!list) return;
+  // The next take first (edited in the NEXT card at the top), then the takes, newest (the current take) first.
+  const nextBtn = document.getElementById("nextTakeButton");
+  const nextName = nextBtn ? String(nextBtn.innerText || "").trim() : "";
+  const nx = window.__788nextTake ? window.__788nextTake() : null;
+  let html = "<div class='tlRow tlNext' onclick='takeBrowserEditNext()'><div class='tlText'><b>" + escapeHtml(nextName && nextName !== "Next Take" ? nextName : "Next take") + "</b>" +
+    "<span class='tlSub'>" + escapeHtml(nx && nx.notes ? nx.notes : "Tap to set scene, take and notes") + "</span></div><span class='tlTag'>[Next]</span>" +
+    "<button class='tlInfo' title='Edit the next take'>i</button></div>";
+  if (!takeBrowserTakes.length) {
+    list.innerHTML = html + "<div class='tlEmpty'>No takes loaded. Connect to the 788T, then tap REFRESH LIST.</div>";
+    return;
+  }
+  html += takeBrowserTakes.map((t, i) => {
+    const name = String(t.fileName || ("Take " + (i + 1))).replace(/\.wav$/i, "");
+    return "<div class='tlRow" + (i === selectedTakeBrowserIndex ? " active" : "") + "' onclick='selectTakeBrowserTake(" + i + ")'>" +
+      "<div class='tlText'><b>" + escapeHtml(name) + "</b><span class='tlSub'>" + escapeHtml(t.startTC || "--") +
+      (t.notes ? " · " + escapeHtml(t.notes) : "") + "</span></div>" +
+      (i === 0 ? "<span class='tlTag'>[Current]</span>" : "<span class='tlTag'></span>") +
+      "<button class='tlInfo' title='Take info' onclick='event.stopPropagation();takeBrowserInfo(" + i + ")'>i</button></div>";
+  }).join("");
+  list.innerHTML = html;
+}
+
+// The next take's info page: Scene, Take and Notes, saved to the 788T like the NEXT card at the top.
+function takeBrowserEditNext() {
+  const details = document.getElementById("takeBrowserDetails");
+  if (!details) return;
+  const st = window.__788nextTake ? window.__788nextTake() : { scene: "", take: "", notes: "" };
+  selectedTakeBrowserIndex = -1;
+  renderTakeBrowserList();
+  details.innerHTML = `
+    <div class="tdBar">
+      <button class="takeBrowserActionButton" onclick="takeBrowserBack()">‹ TAKE LIST</button>
+      <span class="tdTitle tdNextTitle">Next take<small>What the next recording will be called</small></span>
+    </div>
+    <label class="tdField tdEdit"><b>Scene:</b><input id="tnScene" value="${escapeHtml(st.scene)}" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <label class="tdField tdEdit"><b>Take:</b><input id="tnTake" value="${escapeHtml(st.take)}" autocomplete="off" inputmode="numeric" spellcheck="false"></label>
+    <label class="tdField tdEdit tdNotes"><b>Notes:</b><textarea id="tnNotes" rows="4" spellcheck="true">${escapeHtml(st.notes)}</textarea></label>
+    <div class="tdBar" style="margin-top:1.4vh">
+      <button class="takeBrowserActionButton tnSave" onclick="takeBrowserSaveNext()">SAVE</button>
+      <button class="takeBrowserActionButton" onclick="takeBrowserBack()">CANCEL</button>
+      <span class="tdHint" id="tnMsg">A new scene starts at take 1.</span>
+    </div>`;
+  const scene = document.getElementById("tnScene"), take = document.getElementById("tnTake");
+  let takeSet = false;
+  take.addEventListener("input", () => { takeSet = true; });
+  scene.addEventListener("input", () => { if (!takeSet) take.value = scene.value.trim() !== st.scene ? "1" : st.take; });
+  const tb = document.querySelector(".takeBrowser");
+  if (tb) tb.classList.add("tbDetail");
+  details.scrollTop = 0;
+}
+window.takeBrowserEditNext = takeBrowserEditNext;
+
+// A take's info page (the i button), read-only like SD Remote's: what the 788T sends for the take (name, start TC,
+// tracks, Circle, Wild), and the file's details (length, date, format) if its card was read on the Report page.
+async function takeBrowserInfo(index) {
+  const take = takeBrowserTakes[index], details = document.getElementById("takeBrowserDetails");
+  if (!take || !details) return;
+  selectedTakeBrowserIndex = index;
+  renderTakeBrowserList();
+  let files = {};
+  try { files = JSON.parse(localStorage.getItem("788t-take-files")) || {}; } catch (_) {}
+  const f = files[String(take.fileName || "").toUpperCase()] || null;
+  const tracks = Array.isArray(take.fileTrackEntries) ? take.fileTrackEntries.length : 0;
+  const yes = (v) => (v == null ? "…" : v ? "Yes" : "No");
+  const date = f && f.date ? f.date.split("-").reverse().join("/") : "";
+  const time = f && f.created ? (f.created.split(" ")[1] || "").slice(0, 5) : "";
+  const row = (k, v) => "<div class='tiRow'><b>" + k + ":</b><span>" + escapeHtml(v == null || v === "" ? "—" : v) + "</span></div>";
+  const paint = (circle, wild) => {
+    details.innerHTML = `
+      <div class="tdBar">
+        <button class="takeBrowserActionButton" onclick="takeBrowserBack()">‹ TAKE LIST</button>
+        <span class="tdTitle">${escapeHtml(String(take.fileName || "").replace(/\.wav$/i, ""))}<small>Take info</small></span>
+        <button class="takeBrowserActionButton" onclick="selectTakeBrowserTake(${index})">EDIT</button>
+      </div>
+      <div class="tiBox">
+        ${row("Name", String(take.fileName || "").replace(/\.wav$/i, ""))}
+        ${row("TC", take.startTC)}
+        ${row("UBits", f && f.ubits)}
+        ${row("Frame Rate", f && f.fps)}
+        ${row("Duration", f && f.length)}
+        ${row("Media", f && f.media)}
+        ${row("Roll/Folder", f && (f.folder || f.roll))}
+        ${row("Date", date)}
+        ${row("Time", time)}
+        ${row("Sample Rate", f && f.sampleRate)}
+        ${row("Bit Depth", f && f.bits)}
+        ${row("Channels", f ? (f.mono ? f.tracks + " (Mono)" : f.channels + " (Poly)") : tracks ? tracks + " tracks" : "")}
+        ${row("Circled", yes(circle))}
+        ${row("Wild", yes(wild))}
+      </div>
+      <div class="tdHint">${f ? "File details from reading the card on the Report page" + (f.read ? " (" + new Date(f.read).toLocaleString() + ")" : "") + "."
+        : "Length, date and format come from the take's file: read the card once on the Report page (788T drive or card reader) and they appear here."}</div>`;
+  };
+  paint(undefined, undefined);
+  const tb = document.querySelector(".takeBrowser");
+  if (tb) tb.classList.add("tbDetail");
+  details.scrollTop = 0;
+  // Circle and Wild: read only when the page opens (two quick questions to the 788T)
+  const p = takeParam(), flag = async (param) => {
+    try { const b = await safeCommand(() => recorder.getTakeParamBytesByHandle(take.handle, param)); return !!(b && b.length && b[0]); }
+    catch (e) { log("Take flag read failed:", e.message || e); return null; }
+  };
+  if (!recorder.isConnected()) return;
+  const circle = await flag(p.Circle), wild = await flag(p.Wild);
+  if (selectedTakeBrowserIndex === index && document.querySelector(".takeBrowser.tbDetail")) paint(circle, wild);
+}
+window.takeBrowserInfo = takeBrowserInfo;
+
+async function takeBrowserSaveNext() {
+  const st = window.__788nextTake ? window.__788nextTake() : { scene: "", take: "", notes: "" };
+  const v = { scene: document.getElementById("tnScene").value.trim(), take: document.getElementById("tnTake").value.trim(),
+              notes: document.getElementById("tnNotes").value.trim() };
+  const msg = document.getElementById("tnMsg");
+  if (!recorder.isConnected()) { msg.textContent = "Connect to the 788T first."; return; }
+  msg.textContent = "Saving…";
+  let ok = true;
+  if (v.scene !== st.scene || v.take !== st.take)
+    ok = await sdWriteTakeFields(1, "sceneTake", { scene: v.scene, take: v.take, originalScene: st.scene, originalTake: st.take });
+  if (ok && v.notes !== st.notes) ok = await sdWriteTakeFields(1, "notes", { notes: v.notes });
+  if (!ok) { msg.textContent = "Didn't save: see the status line at the bottom."; return; }
+  msg.textContent = "Saved.";
+  setTimeout(() => { takeBrowserBack(); renderTakeBrowserList(); }, 500);
+}
+window.takeBrowserSaveNext = takeBrowserSaveNext;
+""", "take list")
+
+replace_fn("function renderTakeBrowserDetails() {", r"""
+function renderTakeBrowserDetails() {
+  const details = document.getElementById("takeBrowserDetails");
+  if (!details) return;
+  const take = takeBrowserTakes[selectedTakeBrowserIndex];
+  if (!take) { details.innerHTML = ""; return; }
+  const i = selectedTakeBrowserIndex, n = takeBrowserTakes.length;
+  const LETTERS = ["L", "R", "A", "B", "C", "D", "E", "F", "G", "H", "X1", "X2"];
+  const field = (label, value, f, cls) =>
+    "<button class='tdField" + (cls ? " " + cls : "") + (f ? "" : " readonly") + "' " + (f ? "onclick=\"editTakeBrowserMetadata('" + f + "')\"" : "disabled") + ">" +
+    "<b>" + label + ":</b><span>" + escapeHtml(value || "") + "</span></button>";
+  const entries = Array.isArray(take.fileTrackEntries) ? take.fileTrackEntries : [];
+  const tracks = entries.length ? entries.map((e) =>
+    "<button class='tdTrack' onclick='editTakeBrowserTrackName(" + e.fileTrackNumber + ")'><b>" +
+    (e.physicalIndex != null ? LETTERS[e.physicalIndex] : "Trk " + e.fileTrackNumber) + ":</b><span" + (String(e.name || "").trim() ? "" : " class='unnamed'") + ">" +
+    escapeHtml(String(e.name || "").trim() || "(unnamed)") + "</span></button>").join("")
+    : "<div class='tdEmpty'>No recorded tracks found for this file.</div>";
+  details.innerHTML = `
+    <div class="tdBar">
+      <button class="takeBrowserActionButton" onclick="takeBrowserBack()">‹ TAKE LIST</button>
+      <span class="tdTitle">${escapeHtml(String(take.fileName || "").replace(/\.wav$/i, ""))}<small>${i === 0 ? "Current take · " : ""}${i + 1} of ${n}</small></span>
+      <button class="takeBrowserActionButton" ${i <= 0 ? "disabled" : ""} onclick="selectTakeBrowserTake(${i - 1})">‹</button>
+      <button class="takeBrowserActionButton" ${i >= n - 1 ? "disabled" : ""} onclick="selectTakeBrowserTake(${i + 1})">›</button>
+    </div>
+    ${field("Scene", take.scene, "scene")}
+    ${field("Take", take.takeNumber, "takeNumber", "tdTake")}
+    ${field("Notes", take.notes, "notes", "tdNotes")}
+    ${field("Start TC", take.startTC, null)}
+    ${field("File", take.fileName, null)}
+    <div class="tdTracks">${tracks}</div>
+    <div class="tdHint">Tap Scene, Take, Notes or a track to change it on the 788T.</div>`;
+}
+""", "take info page")
+
+replace_fn("function selectTakeBrowserTake(index) {", r"""
+function selectTakeBrowserTake(index) {
+  if (index < 0 || index >= takeBrowserTakes.length) return;
+  selectedTakeBrowserIndex = index;
+  renderTakeBrowserList();
+  renderTakeBrowserDetails();
+  const tb = document.querySelector(".takeBrowser");
+  if (tb) tb.classList.add("tbDetail");
+  const d = document.querySelector(".takeBrowserDetails");
+  if (d) d.scrollTop = 0;
+}
+
+function takeBrowserBack() {
+  const tb = document.querySelector(".takeBrowser");
+  if (tb) tb.classList.remove("tbDetail");
+  const row = document.querySelector("#takeBrowserList .tlRow.active");
+  if (row) row.scrollIntoView({ block: "nearest" });
+}
+window.takeBrowserBack = takeBrowserBack;
+""", "take selection")
+
+
+
 # Expose a few of the app's own module functions to the sound report, by
 # appending one line at the end of its <script type="module">.
 expose = ["runExclusiveOperation", "safeCommand", "readTakeBrowserInfoFromHandle", "takeParam", "toggleTrackArmFromPeakForUnit", "refreshInputRoutingMatrix", "bindInputGlobalDropdowns", "refreshInputGlobals"]

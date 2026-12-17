@@ -23,5 +23,20 @@ if [ "$old" != "$new" ]; then
 else
   echo "app files only, no restart"
 fi
+# offload helper (no device connection to drop; skip the restart while it's copying)
+if [ -f offload.py ]; then
+  if ! cmp -s offload.py /opt/788t-bridge/offload.py || [ ! -f /etc/systemd/system/788t-offload.service ]; then
+    if curl -s localhost/offload/state | grep -q '"running": true'; then
+      echo "OFFLOAD HELPER CHANGED BUT A COPY IS RUNNING: not restarted"
+    else
+      sudo -n install -m 755 offload.py /opt/788t-bridge/
+      sudo -n install -m 644 788t-offload.service /etc/systemd/system/
+      sudo -n systemctl daemon-reload
+      sudo -n systemctl enable --now 788t-offload >/dev/null 2>&1
+      sudo -n systemctl restart 788t-offload
+      echo "offload helper restarted"
+    fi
+  fi
+fi
 systemctl is-active 788t-bridge
 grep -c -F "$CHECK" /opt/788t-bridge/app/index.html
