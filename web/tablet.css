@@ -702,3 +702,10 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 @media (orientation: portrait) and (max-width: 760px) {
   #transportButtons #falseStartButton .ftLabel { font-size: 1vh; }
 }
+/* NR feedback warning */
+#nrBtn.fb { background: #c00 !important; color: #fff !important; border-color: #f55 !important; animation: nrFbBlink 0.8s steps(2, start) infinite; }
+@keyframes nrFbBlink { to { background: #500; } }
+.fcNr .nrFb { display: none; }
+.fcNr .nrFb.danger { display: block; margin: 0.6vh 0; padding: 0.8vh 1vw; background: #4a0000; border: 2px solid #f44; border-radius: 8px;
+  font: 1.8vh Arial, sans-serif; color: #fff; line-height: 1.35; }
+.fcNr .nrFb.unset { display: block; margin: 0.4vh 0; font: 1.6vh Arial, sans-serif; color: #fc6; }

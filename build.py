@@ -225,6 +225,7 @@ patch("""I have no rights to any of it.<br>I feel the need!
 """, """I have no rights to any of it.<br>I feel the need!
 <br><br>Tablet (WebUSB), Raspberry Pi Wi-Fi bridge, SD Remote-style layout and Sound Report added by Keith Tunney, 2026.
 <br><b>788T Remote """ + APP_VERSION + """</b>, built """ + BUILD_DATE + """ &middot; github.com/katfish61/788t-remote
+<br>Free to use. Like it? <a href="https://paypal.me/keithtunney" target="_blank" rel="noopener" style="color:#6cf">Contribute with PayPal</a>
 """, "credit line")
 
 # Playback HP mode (setting 149) is off by one in the original: it sent the mode

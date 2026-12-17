@@ -12,6 +12,11 @@ Built on **Joe Origlieri's 788T Web Controller v18** (posted as jawharp on JWSou
 788T over C.Link. Joe's page is included unchanged in `original/`; `build.py` adds the tablet layout, the USB and
 Wi-Fi links, and the features below on top of it.
 
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-0070ba?logo=paypal&logoColor=white)](https://paypal.me/keithtunney)
+
+If it saves you time on set and you'd like to say thanks, contributions are welcome through
+[PayPal](https://paypal.me/keithtunney).
+
 > Not a Sound Devices product, and not affiliated with them. Free to use. Use it between takes with care, and
 > keep the 788T's own controls in reach.
 
@@ -65,10 +70,11 @@ All screenshots are iPad-sized (v107), over Wi-Fi through the Pi bridge, connect
   5. **Finish:** eject backup drives and release the 788T back to remote control.
 - Recording settings (Record Media fixed: it's setting 74), timecode, headphone modes, system.
 - One app for USB and Wi-Fi (switch next to Connect); it works offline once installed.
-- **Noise reduction (Pi, in development; not in this repo yet):** a loop through a USB audio interface on the Pi
+- **Noise reduction (Pi + a USB audio interface, optional):** a loop through a USB audio interface on the Pi
   (788T output → interface → RNNoise on the Pi → interface → a 788T input), controlled from that input's fat channel:
   on/off, max reduction, output level, peak meters with CLIP, and a 1 kHz −18 dBFS test tone for setting the return
-  gain. It adds a fixed delay of just under one frame at 25 fps. The app shows it only when the loop is running.
+  gain, and a warning if the treated sound could feed back. It adds a fixed delay of just under one frame at
+  25 fps. The app shows it only when the loop is running. Setup: [`pi/nr/README.md`](pi/nr/README.md).
 - Several 788Ts on C.Link: **Display Units** and **Settings Unit** are at the bottom of the System tab.
 - **Phones:** a dedicated portrait layout (big timecode, transport row at the bottom, swipeable channel strips) and
   larger text in landscape.

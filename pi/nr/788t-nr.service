@@ -1,0 +1,17 @@
+[Unit]
+Description=788T noise reduction loop (USB audio interface + RNNoise)
+After=sound.target
+
+[Service]
+# Settings come from the bridge's state folder (written by the app's NR panel through /nr);
+# the status file is read back by the bridge for the panel's meters.
+ExecStart=/opt/788t-nr/nrloop -c /var/lib/788t-bridge/nr.ctl -t /run/788t-nr/status.json
+# Uses the first USB audio interface. Exits when it is unplugged or off; tries again every 3 s.
+Restart=always
+RestartSec=3
+RuntimeDirectory=788t-nr
+RuntimeDirectoryMode=0755
+Nice=-10
+
+[Install]
+WantedBy=multi-user.target

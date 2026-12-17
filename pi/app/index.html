@@ -13,7 +13,7 @@ All JS inlined
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <script>if('serviceWorker' in navigator && isSecureContext)navigator.serviceWorker.register('sw.js').catch(console.warn);</script>
-<script>window.APP_VERSION="v107";window.APP_BUILD_DATE="2026-12-17";</script>
+<script>window.APP_VERSION="v110";window.APP_BUILD_DATE="2026-12-17";</script>
 <script>(function(){var ok=true;try{new Function("class A{static x=1};var a=null;return a?.b??1;")();if(typeof WritableStream==="undefined")ok=false;}catch(e){ok=false;}
 if(ok)return;var m=/OS (\d+)_(\d+)/.exec(navigator.userAgent);var v=m?(" (this one is on iOS "+m[1]+"."+m[2]+")"):"";
 document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;z-index:999999;background:#111;color:#fff;font:22px Arial,sans-serif;padding:8%;text-align:center";
@@ -726,6 +726,13 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 @media (orientation: portrait) and (max-width: 760px) {
   #transportButtons #falseStartButton .ftLabel { font-size: 1vh; }
 }
+/* NR feedback warning */
+#nrBtn.fb { background: #c00 !important; color: #fff !important; border-color: #f55 !important; animation: nrFbBlink 0.8s steps(2, start) infinite; }
+@keyframes nrFbBlink { to { background: #500; } }
+.fcNr .nrFb { display: none; }
+.fcNr .nrFb.danger { display: block; margin: 0.6vh 0; padding: 0.8vh 1vw; background: #4a0000; border: 2px solid #f44; border-radius: 8px;
+  font: 1.8vh Arial, sans-serif; color: #fff; line-height: 1.35; }
+.fcNr .nrFb.unset { display: block; margin: 0.4vh 0; font: 1.6vh Arial, sans-serif; color: #fc6; }
 </style>
 <script>
 /*
@@ -2450,7 +2457,18 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
       else await cmd(() => r.Clear_Output_Routing(n));
       await readOut(n);
     });
+    if (window.sdNrFeedbackCheck) setTimeout(() => window.sdNrFeedbackCheck(), 300);
   }
+
+  // For the noise-reduction feedback check: one output's sources, read fresh from the 788T.
+  // hpTracks: the tracks (0-based) in the headphone ears the output takes.
+  window.sdReadOutputSources = async (n) => {
+    await readOut(n);
+    try { await readHp(); } catch (_) {}
+    const o = O[n];
+    const hpTracks = o.type === "HP" ? [...(o.hp[0] ? hpEars[0] : []), ...(o.hp[1] ? hpEars[1] : [])] : [];
+    return { type: o.type, inputs: [...o.inputs], tracks: [...o.tracks], hpTracks, label: srcLabel(o) };
+  };
 
   async function setType(t) {
     const o = O[cur];
@@ -2529,6 +2547,61 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
   const nrInput = () => Math.max(1, Math.min(8, Number(localStorage.getItem(NRIN_KEY)) || 8));
   let fcInput = 0;
   const holds = {};
+  // The 788T output cabled to the interface's input ("send"). Kept on this device. Used to warn when the
+  // treated return could go round again: return input -> (track) -> send output -> interface -> Pi -> return.
+  const SEND_KEY = "788t-nr-send";
+  const nrSend = () => Number(localStorage.getItem(SEND_KEY)) || 0;
+  let fb = { state: "unknown", msg: "" }, checking = false, again = false, lastCheck = 0;
+  const TRK = ["L", "R", "A", "B", "C", "D", "E", "F", "G", "H", "X1", "X2"];
+
+  async function check() {
+    const r = window.recorder, a = window.__788;
+    if (checking) { again = true; return; }  // a setting changed during a check: check again when it ends
+    if (!st || !st.available || !r || !r.isConnected() || !window.sdReadOutputSources) return;
+    const n = nrSend(), nin = nrInput();
+    if (!n) { fb = { state: "unset", msg: "" }; paint(); return; }
+    checking = true;
+    lastCheck = Date.now();
+    try {
+      let rs = window.__788routingState ? window.__788routingState() : null;
+      if ((!rs || !rs.routes || !rs.routes[nin]) && a && a.refreshInputRoutingMatrix) {
+        await a.runExclusiveOperation("Reading routing...", () => a.refreshInputRoutingMatrix());
+        rs = window.__788routingState();
+      }
+      const src = await window.sdReadOutputSources(n);
+      const fed = rs && rs.routes && rs.routes[nin] ? rs.routes[nin].map(Boolean) : [];
+      const via = (ks) => ks.filter((k) => fed[k]).map((k) => TRK[k]);
+      let msg = "";
+      if (src.type === "Input" && src.inputs[nin - 1]) msg = `OUT ${n} takes input ${nin} itself.`;
+      else if (src.type === "Track") {
+        const t = via(src.tracks.map((on, k) => (on ? k : -1)).filter((k) => k >= 0));
+        if (t.length) msg = `OUT ${n} takes track ${t.join("+")}, and input ${nin} is routed to ${t.length > 1 ? "them" : "it"}.`;
+      } else if (src.type === "HP") {
+        const t = via(src.hpTracks);
+        if (t.length) msg = `OUT ${n} takes the headphone mix, which has track ${t.join("+")} from input ${nin} in it.`;
+      }
+      if (n !== nrSend() || nin !== nrInput()) again = true;  // settings changed meanwhile: this result is stale
+      else fb = msg ? { state: "danger", msg } : { state: "ok", msg: `OUT ${n} (${src.label || "off"}) doesn't carry input ${nin}.` };
+    } catch (e) {
+      fb = { state: "unknown", msg: "" };
+      console.log("NR feedback check failed:", e && e.message ? e.message : e);
+    } finally {
+      checking = false;
+      paint();
+      if (again) { again = false; setTimeout(check, 0); }
+    }
+  }
+  window.sdNrFeedbackCheck = () => setTimeout(check, 0);
+  // Re-check after any routing change (routing page or fat channel), and once a minute while connected.
+  (function hookRouting() {
+    if (!window.toggleInputRoute) return setTimeout(hookRouting, 1000);
+    if (window.toggleInputRoute.__nrHooked) return;
+    const orig = window.toggleInputRoute;
+    const wrapped = async function () { const res = await orig.apply(this, arguments); setTimeout(check, 400); return res; };
+    wrapped.__nrHooked = true;
+    window.toggleInputRoute = wrapped;
+  })();
+  setInterval(() => { if (Date.now() - lastCheck > 55000) check(); }, 15000);
 
   // The bottom-bar NR button: green while NR is on; opens the return input's fat channel at the NR section.
   function build() {
@@ -2574,12 +2647,15 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     const scale = `<div class="nrScale"><span></span><div>${[-48, -36, -24, -12, -6, -3, 0].map((d) => `<b style="left:${((d + 60) / 60) * 100}%">${d}</b>`).join("")}</div><span></span><span></span></div>`;
     sec.innerHTML = `
       <div class="fcNrHead"><span class="fcNrTitle">NOISE REDUCTION <i>Pi</i></span><button class="fcSw" id="nr_on" type="button"><span></span></button><span id="nrNote"></span></div>
+      <div class="nrFb" id="nrFb"></div>
       <div class="fcNrBody">
         <div class="fcCol">
           <div class="fcRow"><span class="fcLab">Max reduction</span><input class="fcSlider" id="nr_mix" type="range" min="3" max="40" step="1"><span class="fcVal nrWide" id="nrv_mix"></span></div>
           <div class="fcRow"><span class="fcLab">Output level</span><input class="fcSlider" id="nr_gain" type="range" min="-20" max="24" step="1"><span class="fcVal nrWide" id="nrv_gain"></span></div>
           <div class="fcRow"><span class="fcLab">Return input</span><select id="nr_input" class="fcSel">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option value="${n}">IN ${n}</option>`).join("")}</select>
             <span class="fcHint">the 788T input the interface feeds back into</span></div>
+          <div class="fcRow"><span class="fcLab">Send output</span><select id="nr_send" class="fcSel"><option value="0">not set</option>${[1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}">OUT ${n}</option>`).join("")}</select>
+            <span class="fcHint" id="nr_fbHint">the 788T output cabled to the interface's input</span></div>
           <div class="fcRow"><span class="fcLab">Test tone</span><button class="fcBtn nrToneBtn" id="nr_tone" type="button">1 kHz −18 dB</button>
             <span class="fcHint" id="nr_toneHint">replaces the sound on the interface outputs: set the return input's gain so its track reads −18</span></div>
         </div>
@@ -2612,9 +2688,14 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     gain.addEventListener("change", () => send({ gain: st.gain }, true));
     gain.addEventListener("dblclick", () => { st.gain = 0; paint(); send({ gain: 0 }, true); });
     $("nr_tone").onclick = () => { if (!st) return; st.tone = st.tone ? 0 : -18; paint(); send({ tone: st.tone }, true); };
+    const snd = $("nr_send");
+    snd.value = nrSend();
+    snd.onchange = () => { localStorage.setItem(SEND_KEY, snd.value); fb = { state: "unknown", msg: "" }; paint(); check(); };
     inp.value = nrInput();
     inp.onchange = () => {
       localStorage.setItem(NRIN_KEY, inp.value);
+      fb = { state: "unknown", msg: "" };
+      setTimeout(check, 0);
       const b = $("nrBtn");
       if (b) b.title = "Noise reduction: opens input " + inp.value + "'s fat channel";
       sync(fcInput);
@@ -2628,7 +2709,7 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     if (!ensureSection()) return;
     const show = !!fcInput && fcInput === nrInput() && !!(st && st.available);  // only with the Pi's NR loop running
     $("fcNr").style.display = show ? "" : "none";
-    if (show && !open) { open = true; paint(); poll(); }
+    if (show && !open) { open = true; paint(); poll(); setTimeout(check, 1500); }
     else if (!show) {
       open = false;
       if (st && st.tone) { st.tone = 0; send({ tone: 0 }, true); }  // never leave the tone running unseen
@@ -2662,6 +2743,23 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     if (b) {
       b.style.display = st && st.available ? "inline-block" : "none";
       b.classList.toggle("on", !!(st && st.available && st.nr));
+      const danger = !!(st && st.available) && fb.state === "danger";
+      b.classList.toggle("fb", danger);
+      b.textContent = danger ? "NR ⚠" : "NR";
+      b.title = danger ? "Feedback risk: " + fb.msg : "Noise reduction: opens input " + nrInput() + "'s fat channel";
+    }
+    const box = $("nrFb");
+    if (box) {
+      const nin = nrInput(), n = nrSend();
+      box.className = "nrFb " + fb.state;
+      box.innerHTML = fb.state === "danger"
+        ? `<b>⚠ Feedback loop.</b> ${fb.msg} The treated sound would go round through the interface and the Pi again and
+           howl. Take input ${nin} out of OUT ${n}'s sources (OP page), or out of that track's routing. OUT ${n} should
+           carry only the untreated mic, e.g. its input on its own.`
+        : fb.state === "unset" ? "Set <b>Send output</b> below (the 788T output cabled to the interface) and the app warns you if input " + nin + " ever gets into it."
+        : "";
+      const h = $("nr_fbHint");
+      if (h) h.textContent = fb.state === "ok" ? "✓ " + fb.msg : "the 788T output cabled to the interface's input";
     }
     if (!open || !st) return;
     $("nr_on").classList.toggle("on", !!st.nr);
@@ -5027,7 +5125,8 @@ z-index:50;
 ">
 788T Controller v0.3 "Maverick," 2026 Joe Origlieri <br> Feel free to modify this and use it however you want, I have no rights to any of it.<br>I feel the need!
 <br><br>Tablet (WebUSB), Raspberry Pi Wi-Fi bridge, SD Remote-style layout and Sound Report added by Keith Tunney, 2026.
-<br><b>788T Remote v107</b>, built 2026-12-17 &middot; github.com/katfish61/788t-remote
+<br><b>788T Remote v110</b>, built 2026-12-17 &middot; github.com/katfish61/788t-remote
+<br>Free to use. Like it? <a href="https://paypal.me/keithtunney" target="_blank" rel="noopener" style="color:#6cf">Contribute with PayPal</a>
 </div>
 
           <div id="systemSettings" class="settingsPanel">
