@@ -91,6 +91,24 @@
   <circle cx="7.5" cy="16.2" r="1.6" fill="currentColor"/>
   <path d="M24 38.5V27.5 M19 32 L24 27 L29 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
+  // Transport icons drawn the same way (one solid shape, same size, in the button's colour), so they match;
+  // the app's lit states (button filled, icon black) still work because the shapes use currentColor.
+  const ICON = (body) => `<svg viewBox="0 0 48 48" width="46%" height="46%" aria-hidden="true">${body}</svg>`;
+  const T_ICONS = {
+    recordButton: ICON('<circle cx="24" cy="24" r="12" fill="currentColor"/>'),
+    stopButton: ICON('<rect x="13.5" y="13.5" width="21" height="21" rx="2.5" fill="currentColor"/>'),
+    playButton: ICON('<path d="M17 12.5 L36 24 L17 35.5 Z" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>'),
+  };
+  // False take: the slate-up clapper with a cross through the take instead of the arrow, in amber.
+  const FALSE_ICON = () => CLAPPER.replace(/cbBar/g, "ftBar").replace(/cbStick/g, "ftStick")
+    .replace(/<path d="M24 38\.5V27\.5[^>]*\/>/, '<path d="M18.5 27.5 L29.5 38.5 M29.5 27.5 L18.5 38.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>')
+    + '<span class="ftLabel">FALSE</span>';
+  function styleTransport() {
+    for (const [id, svg] of Object.entries(T_ICONS)) { const b = $(id); if (b && !b.dataset.icon) { b.dataset.icon = "1"; b.innerHTML = svg; } }
+    const f = $("falseStartButton");
+    if (f && !f.dataset.icon) { f.dataset.icon = "1"; f.innerHTML = FALSE_ICON(); f.title = "False take (asks first)"; }
+  }
+
   function styleSlateUp() {
     const b = $("letterUpButton");
     if (!b || b.dataset.clapper) return;
@@ -146,12 +164,14 @@
     scale.innerHTML = [-50, -40, -30, -20, -12, -6, 0].map((db) => `<span style="left:${pct(-db)}%">${db}</span>`).join("");
     mix.appendChild(scale);
 
-    // Transport column, top to bottom like SD Remote: Record, False take, Stop, Play;
-    // then Letter up and Tone at the bottom.
+    // Transport column, top to bottom: Record, Play, Stop; then Slate up and False take at the bottom.
+    // (The cog under them did nothing and is gone.)
+    styleTransport();
     const col = buttons;
-    for (const id of ["recordButton", "falseStartButton", "stopButton", "playButton"]) if ($(id)) col.appendChild($(id));
+    for (const id of ["recordButton", "playButton", "stopButton"]) if ($(id)) col.appendChild($(id));
     col.appendChild(el("div", null, "sdSpacer"));
-    for (const id of ["letterUpButton", "toneButton"]) if ($(id)) col.appendChild($(id));
+    for (const id of ["letterUpButton", "falseStartButton"]) if ($(id)) col.appendChild($(id));
+    if ($("toneButton")) $("toneButton").remove();
     for (const b of col.querySelectorAll("button")) b.classList.add("sdRound");
 
     // Top info bar and transport stay on screen on every tab (like SD Remote).

@@ -33,8 +33,8 @@ All screenshots are from an iPad over Wi-Fi through the Pi bridge, connected to 
 ## Features
 - **SD Remote-style layout:** an icon tab bar (1-8, TC, Routing, OP, REC, Take List, Reports, Monitoring, System)
   that fits across a phone; top bar with Current / Next take (scene, take and notes edited in place), timecode with
-  the record media (INT / CF / EXT) on one side and sample rate / bit depth / fps on the other, and A. Time; horizontal L/R meters; a transport column (Record, False take,
-  Stop, Play, Slate up, Tone) that stays on screen on every tab.
+  the record media (INT / CF / EXT) on one side and sample rate / bit depth / fps on the other, and A. Time; horizontal L/R meters; a transport column (Record, Play,
+  Stop, then Slate up and False take) that stays on screen on every tab.
 - **Channel strips:** name (edit in place), meter, ARM, MUTE, and tap the letter box for the **fat channel**.
 - **Fat channel** per track, following your input routing: source Mic / Line / AES, 48V, low cut (40–320 Hz,
   6/12 dB), phase, limiter, delay, iso pre/post, mute, pan, and the 788T's parametric EQ with a live response

@@ -13,7 +13,7 @@ All JS inlined
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <script>if('serviceWorker' in navigator && isSecureContext)navigator.serviceWorker.register('sw.js').catch(console.warn);</script>
-<script>window.APP_VERSION="v106";window.APP_BUILD_DATE="2026-12-17";</script>
+<script>window.APP_VERSION="v107";window.APP_BUILD_DATE="2026-12-17";</script>
 <script>(function(){var ok=true;try{new Function("class A{static x=1};var a=null;return a?.b??1;")();if(typeof WritableStream==="undefined")ok=false;}catch(e){ok=false;}
 if(ok)return;var m=/OS (\d+)_(\d+)/.exec(navigator.userAgent);var v=m?(" (this one is on iOS "+m[1]+"."+m[2]+")"):"";
 document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;z-index:999999;background:#111;color:#fff;font:22px Arial,sans-serif;padding:8%;text-align:center";
@@ -713,6 +713,19 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 .fcNr .nrToneBtn.on { background: #c60; color: #fff; border-color: #f93; animation: nrTone 1s ease-in-out infinite alternate; }
 @keyframes nrTone { from { opacity: 1; } to { opacity: 0.7; } }
 .fcNr.nrTone { border-color: #c60; }
+/* Transport: matching solid icons; False take in amber with a crossed-out clapper */
+#transportButtons .sdRound svg { display: block; pointer-events: none; }
+#transportButtons #falseStartButton.sdRound { position: relative; flex-direction: column; gap: 0; color: #ffb020 !important;
+  border: 3px solid #ffb020 !important; background: radial-gradient(circle at 50% 40%, #3a2600 0%, #120c00 70%) !important;
+  box-shadow: 0 0 0 2px #000, 0 0 0 4px rgba(255, 176, 32, 0.35); overflow: hidden; }
+#transportButtons #falseStartButton svg { width: 62%; height: 62%; margin-top: -6%; }
+#transportButtons #falseStartButton .ftLabel { position: absolute; bottom: 9%; left: 0; right: 0; text-align: center;
+  font: bold min(1.3vh, 1vw) Arial, sans-serif; letter-spacing: 0.12em; pointer-events: none; }
+#transportButtons #falseStartButton:active { animation: ftShake 0.3s; }
+@keyframes ftShake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+@media (orientation: portrait) and (max-width: 760px) {
+  #transportButtons #falseStartButton .ftLabel { font-size: 1vh; }
+}
 </style>
 <script>
 /*
@@ -1232,6 +1245,24 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
   <circle cx="7.5" cy="16.2" r="1.6" fill="currentColor"/>
   <path d="M24 38.5V27.5 M19 32 L24 27 L29 32" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
+  // Transport icons drawn the same way (one solid shape, same size, in the button's colour), so they match;
+  // the app's lit states (button filled, icon black) still work because the shapes use currentColor.
+  const ICON = (body) => `<svg viewBox="0 0 48 48" width="46%" height="46%" aria-hidden="true">${body}</svg>`;
+  const T_ICONS = {
+    recordButton: ICON('<circle cx="24" cy="24" r="12" fill="currentColor"/>'),
+    stopButton: ICON('<rect x="13.5" y="13.5" width="21" height="21" rx="2.5" fill="currentColor"/>'),
+    playButton: ICON('<path d="M17 12.5 L36 24 L17 35.5 Z" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>'),
+  };
+  // False take: the slate-up clapper with a cross through the take instead of the arrow, in amber.
+  const FALSE_ICON = () => CLAPPER.replace(/cbBar/g, "ftBar").replace(/cbStick/g, "ftStick")
+    .replace(/<path d="M24 38\.5V27\.5[^>]*\/>/, '<path d="M18.5 27.5 L29.5 38.5 M29.5 27.5 L18.5 38.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>')
+    + '<span class="ftLabel">FALSE</span>';
+  function styleTransport() {
+    for (const [id, svg] of Object.entries(T_ICONS)) { const b = $(id); if (b && !b.dataset.icon) { b.dataset.icon = "1"; b.innerHTML = svg; } }
+    const f = $("falseStartButton");
+    if (f && !f.dataset.icon) { f.dataset.icon = "1"; f.innerHTML = FALSE_ICON(); f.title = "False take (asks first)"; }
+  }
+
   function styleSlateUp() {
     const b = $("letterUpButton");
     if (!b || b.dataset.clapper) return;
@@ -1287,12 +1318,14 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     scale.innerHTML = [-50, -40, -30, -20, -12, -6, 0].map((db) => `<span style="left:${pct(-db)}%">${db}</span>`).join("");
     mix.appendChild(scale);
 
-    // Transport column, top to bottom like SD Remote: Record, False take, Stop, Play;
-    // then Letter up and Tone at the bottom.
+    // Transport column, top to bottom: Record, Play, Stop; then Slate up and False take at the bottom.
+    // (The cog under them did nothing and is gone.)
+    styleTransport();
     const col = buttons;
-    for (const id of ["recordButton", "falseStartButton", "stopButton", "playButton"]) if ($(id)) col.appendChild($(id));
+    for (const id of ["recordButton", "playButton", "stopButton"]) if ($(id)) col.appendChild($(id));
     col.appendChild(el("div", null, "sdSpacer"));
-    for (const id of ["letterUpButton", "toneButton"]) if ($(id)) col.appendChild($(id));
+    for (const id of ["letterUpButton", "falseStartButton"]) if ($(id)) col.appendChild($(id));
+    if ($("toneButton")) $("toneButton").remove();
     for (const b of col.querySelectorAll("button")) b.classList.add("sdRound");
 
     // Top info bar and transport stay on screen on every tab (like SD Remote).
@@ -4994,7 +5027,7 @@ z-index:50;
 ">
 788T Controller v0.3 "Maverick," 2026 Joe Origlieri <br> Feel free to modify this and use it however you want, I have no rights to any of it.<br>I feel the need!
 <br><br>Tablet (WebUSB), Raspberry Pi Wi-Fi bridge, SD Remote-style layout and Sound Report added by Keith Tunney, 2026.
-<br><b>788T Remote v106</b>, built 2026-12-17 &middot; github.com/katfish61/788t-remote
+<br><b>788T Remote v107</b>, built 2026-12-17 &middot; github.com/katfish61/788t-remote
 </div>
 
           <div id="systemSettings" class="settingsPanel">
