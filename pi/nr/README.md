@@ -16,8 +16,24 @@ cleaned version on its own track, next to the untouched original. It is controll
 
 ## What you need
 - The Pi bridge already installed (see the main README).
-- A **class-compliant USB audio interface** with 2 inputs and 2 outputs at 48 kHz. Tested: **Focusrite Scarlett
-  Solo (3rd gen)** and **Zoom F3**. The loop uses the first USB audio interface it finds.
+- A **class-compliant USB audio interface** that runs at 48 kHz, stereo or mono. Tested: **Focusrite Scarlett
+  Solo (3rd gen)** and **Zoom F3**. The loop uses the first USB audio interface it finds. You only cable one
+  channel each way; with a 2-in/2-out interface each channel is cleaned separately (input 2 comes out of output 2),
+  and with a mono input the cleaned sound goes to every output.
+- **Will my interface work?** Most current USB audio interfaces will, as long as it:
+  1. is **class-compliant**: it works on a Mac or iPhone without installing a driver (most do; some older or budget
+     models need a Windows driver);
+  2. runs at **48 kHz** (nearly all do);
+  3. has a **line-level input**, or one whose gain goes low enough for the 788T's line output. An instrument (Hi-Z)
+     input with the gain right down usually works too (that's the Scarlett Solo's jack input); a mic-only input
+     needs a pad, as for a dongle;
+  4. has an **output you can cable to a 788T input** (line or headphone).
+
+  Stereo or mono doesn't matter. To check one, plug it into the Pi in place of the other interface and run
+  `journalctl -u 788t-nr -n 8`: it names the interface and says whether it opened at 48 kHz, in mono or stereo.
+- **Cheapest:** a line-level interface such as the **Behringer UCA202/UCA222** (RCA line in and out). A £5–10 USB
+  "sound card" dongle also works (see [Using a cheap USB dongle](#using-a-cheap-usb-dongle)), but its input is a
+  mic input, so it needs a pad, and the sound is noisier.
 - Leads from a 788T output to the interface's input, and from the interface's output to a 788T input.
 
 ## Wiring and levels
@@ -39,6 +55,19 @@ With **Send output** set, the app checks for this and the NR button turns red ("
 
 For an IFB or a mix that should carry the cleaned sound, route the return input into L/R **instead of** the raw mic
 (not as well: the two copies are a frame apart and sound phasey), and feed the IFB from L/R.
+
+## Using a cheap USB dongle
+The loop runs with a mono input (most dongles: one 3.5 mm mic socket and a 3.5 mm headphone socket); the app shows
+the interface as "(mono)". Its 48 kHz support and quality vary by model, so it's worth checking before relying on it.
+- **Send:** the mic socket expects a few millivolts, and the 788T's output is line level, so put a **pad** in the
+  lead: an inline attenuator of about **−30 dB** (or −40 dB), plus a **DC-blocking capacitor** if the attenuator lacks
+  one, because many dongle mic inputs supply plug-in power on the socket. Then turn the 788T's send down until
+  **Into the Pi** peaks around −12 on speech. If it still shows CLIP with the output well down, use a bigger pad.
+- **Turn the dongle's own input gain (AGC, "mic boost") down or off** if it has any, with `alsamixer` on the Pi
+  (press F4 for capture, pick the card with F6). Automatic gain makes the noise rise and fall.
+- **Return:** the headphone socket → the 788T input set to **Line**. Either side of the stereo plug carries the
+  same cleaned sound.
+- Run the test tone and gain setup as above, and do a clap test: the delay can differ from the Scarlett's.
 
 ## Install on the Pi
 The Pi needs a C compiler (`sudo apt install gcc` if `gcc --version` fails).

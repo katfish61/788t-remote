@@ -1,6 +1,8 @@
 /* Live noise-reduction loop for the 788T (experiment), low-delay C version of nrloop.py.
  *
- * USB audio interface (2 in / 2 out, 48 kHz; first tried with a Zoom F3) -> RNNoise -> its outputs.
+ * USB audio interface (48 kHz; first tried with a Zoom F3) -> RNNoise -> its outputs. Stereo or mono:
+ * a 2-in/2-out interface is cleaned channel by channel (in 1 -> out 1, in 2 -> out 2); a mono input (a cheap
+ * USB dongle) is cleaned once and sent to every output; with a mono output both channels are summed into it.
  * Any class-compliant interface: -d auto (the default) picks the first USB audio card, and the sample
  * format is whichever it offers of 32-bit float, 32-bit, 24-bit (3-byte) or 16-bit.
  * Capture runs in small periods (2 ms); every 480 frames (10 ms, RNNoise's frame) the block is
@@ -12,7 +14,7 @@
  * Capture (for checking noise): create <status-file dir>/capture.req and the next 10 s of input and
  * output are written to capture.f32 there (float, 4 channels: in1 in2 out1 out2, 48 kHz), then .req is removed.
  * Status file (-t, written 5 times a second, for the Pi bridge's /nr page): settings, peak levels, dropouts.
- * As a service (788t-nr.service) it exits if the F3 goes away; systemd starts it again when it's back.
+ * As a service (788t-nr.service) it exits if the interface goes away; systemd starts it again when it's back.
  *
  * Build on the Pi (no ALSA dev headers needed: the few ALSA calls used are declared below):
  *   gcc -O2 -o /opt/788t-nr/nrloop nrloop.c -L/opt/788t-nr -lrnnoise \
@@ -142,7 +144,7 @@ static const char *find_usb_audio(void) {
   return NULL;
 }
 
-static snd_pcm_t *open_pcm(const char *dev, int stream, snd_pcm_uframes_t period, snd_pcm_uframes_t buffer, int *fmt_out) {
+static snd_pcm_t *open_pcm(const char *dev, int stream, snd_pcm_uframes_t period, snd_pcm_uframes_t buffer, int *fmt_out, int *ch_out) {
   snd_pcm_t *pcm;
   snd_pcm_hw_params_t *hw;
   unsigned int rate = RATE;
@@ -155,14 +157,21 @@ static snd_pcm_t *open_pcm(const char *dev, int stream, snd_pcm_uframes_t period
   while (fi < nf && snd_pcm_hw_params_set_format(pcm, hw, FORMATS[fi].id) < 0) fi++;
   if (fi == nf) die("no supported sample format (float, 32, 24 or 16-bit)", -22);
   *fmt_out = fi;
-  if ((err = snd_pcm_hw_params_set_channels(pcm, hw, CH)) < 0) die("channels", err);
+  /* 2 channels if it has them, else 1 (a mono dongle) */
+  int ch = CH;
+  if (snd_pcm_hw_params_set_channels(pcm, hw, ch) < 0) {
+    ch = 1;
+    if ((err = snd_pcm_hw_params_set_channels(pcm, hw, ch)) < 0) die("channels (needs 1 or 2)", err);
+  }
+  *ch_out = ch;
   if ((err = snd_pcm_hw_params_set_rate_near(pcm, hw, &rate, &dir)) < 0) die("rate", err);
   if ((err = snd_pcm_hw_params_set_period_size_near(pcm, hw, &period, &dir)) < 0) die("period", err);
   if ((err = snd_pcm_hw_params_set_buffer_size_near(pcm, hw, &buffer)) < 0) die("buffer", err);
   if ((err = snd_pcm_hw_params(pcm, hw)) < 0) die("hw params", err);
   snd_pcm_hw_params_free(hw);
-  fprintf(stderr, "%s: %s, rate %u, period %lu, buffer %lu frames\n",
-          stream == SND_PCM_STREAM_CAPTURE ? "capture" : "playback", FORMATS[fi].name, rate, period, buffer);
+  fprintf(stderr, "%s: %s, %s, rate %u, period %lu, buffer %lu frames\n",
+          stream == SND_PCM_STREAM_CAPTURE ? "capture" : "playback", FORMATS[fi].name, ch == 1 ? "mono" : "stereo",
+          rate, period, buffer);
   if (rate != RATE) die("the interface won't run at 48 kHz", -22);
   return pcm;
 }
@@ -258,9 +267,13 @@ int main(int argc, char **argv) {
     snprintf(card_name, sizeof card_name, "%s", dev);
   }
   fprintf(stderr, "interface: %s (%s)\n", card_name, dev);
-  int cfmt, pfmt;
-  snd_pcm_t *cap = open_pcm(dev, SND_PCM_STREAM_CAPTURE, PERIOD, 8 * PERIOD, &cfmt);
-  snd_pcm_t *play = open_pcm(dev, SND_PCM_STREAM_PLAYBACK, PERIOD, 2 * FRAME + 4 * PERIOD, &pfmt);
+  int cfmt, pfmt, cch, pch;
+  snd_pcm_t *cap = open_pcm(dev, SND_PCM_STREAM_CAPTURE, PERIOD, 8 * PERIOD, &cfmt, &cch);
+  snd_pcm_t *play = open_pcm(dev, SND_PCM_STREAM_PLAYBACK, PERIOD, 2 * FRAME + 4 * PERIOD, &pfmt, &pch);
+  if (cch == 1 || pch == 1) {  /* shown in the app next to the interface's name */
+    size_t n = strlen(card_name);
+    snprintf(card_name + n, sizeof card_name - n, "%s", cch == 1 && pch == 1 ? " (mono)" : cch == 1 ? " (mono in)" : " (mono out)");
+  }
   const int cbytes = FORMATS[cfmt].bytes, pbytes = FORMATS[pfmt].bytes;
   cfmt = FORMATS[cfmt].id;
   pfmt = FORMATS[pfmt].id;
@@ -318,7 +331,7 @@ int main(int argc, char **argv) {
     /* collect one RNNoise frame */
     snd_pcm_uframes_t got = 0;
     while (got < FRAME && !stop_flag) {
-      snd_pcm_sframes_t n = snd_pcm_readi(cap, craw + got * CH * cbytes, FRAME - got);
+      snd_pcm_sframes_t n = snd_pcm_readi(cap, craw + got * cch * cbytes, FRAME - got);
       if (n < 0) {
         xruns++;
         if (snd_pcm_recover(cap, (int)n, 1) < 0 || ++failed > 20) {  /* F3 unplugged or switched off */
@@ -331,7 +344,11 @@ int main(int argc, char **argv) {
       }
       got += (snd_pcm_uframes_t)n;
       failed = 0;
-      if (got == FRAME) to_float(cfmt, craw, in, FRAME * CH);
+      if (got == FRAME) {
+        to_float(cfmt, craw, in, FRAME * cch);
+        if (cch == 1)  /* mono: spread to both channels, from the end so nothing is overwritten first */
+          for (int i = FRAME - 1; i >= 0; i--) in[i * CH] = in[i * CH + 1] = in[i];
+      }
     }
     if (stop_flag) break;
     long long block_in = in_pos;
@@ -379,7 +396,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i < FRAME; i++) dry[c][DRY_DELAY + i] = in[i * CH + c];
       if (cfg_nr >= 0.5f) {
         for (int i = 0; i < FRAME; i++) chin[i] = in[i * CH + c] * 32768.0f;  /* RNNoise uses 16-bit scale */
-        rnnoise_process_frame(st[c], chout, chin);
+        if (c == 0 || cch > 1) rnnoise_process_frame(st[c], chout, chin);  /* mono in: channel 2 is a copy of 1 */
         for (int i = 0; i < FRAME; i++)
           out[i * CH + c] = cfg_mix * (chout[i] / 32768.0f) + (1.0f - cfg_mix) * dry[c][i];
       } else {
@@ -422,10 +439,17 @@ int main(int argc, char **argv) {
     }
 
   write_block:;
-    from_float(pfmt, out, praw, FRAME * CH);
+    if (pch == 1) {  /* mono output: the cleaned channel (mono in), else both summed (an unused input adds nothing) */
+      static float mono[FRAME];
+      for (int i = 0; i < FRAME; i++) {
+        float y = cch == 1 ? out[i * CH] : out[i * CH] + out[i * CH + 1];
+        mono[i] = fmaxf(-1.0f, fminf(1.0f, y));
+      }
+      from_float(pfmt, mono, praw, FRAME);
+    } else from_float(pfmt, out, praw, FRAME * CH);
     snd_pcm_uframes_t done = 0;
     while (done < FRAME && !stop_flag) {
-      snd_pcm_sframes_t w = snd_pcm_writei(play, praw + done * CH * pbytes, FRAME - done);
+      snd_pcm_sframes_t w = snd_pcm_writei(play, praw + done * pch * pbytes, FRAME - done);
       if (w < 0) {  /* underrun: refill the prefill and carry on (the delay may shift: reported) */
         xruns++;
         fprintf(stderr, "output dropout at %.1fs: delay through the loop may have changed\n", now_s() - t0);
