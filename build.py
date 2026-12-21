@@ -104,6 +104,27 @@ patch("""  channel.appendChild(well);
   return channel;""", "arm buttons")
 # The static meters shown before connecting get the same (inactive) buttons, so
 # the layout doesn't jump; on connect rebuildMeterView() replaces them.
+# Arming: the 788T can answer Busy (C.Link ACK 3) for a moment; a user's 788T did so on every ARM press
+# (2026-12-21). Retry the read and the write for up to ~4 s, as the take reads do. The write sets the whole
+# arm bitmap, so repeating it is safe.
+patch("""      const before = await safeCommand(() =>
+        recorder.withUnitId(unitId, () => recorder.Get_Track_Arm_Bitmap())
+      );""", """      const busyRetry = async (what, fn) => {
+        try {
+          return await retryRecoverableOperation(what, fn, 10, 400, 0);
+        } catch (e) {
+          if (/failed after retry/.test(String(e && e.message))) throw new Error("the 788T stayed busy for 4 s (C.Link ACK 3)");
+          throw e;
+        }
+      };
+      const before = await busyRetry("Track arm read", () => safeCommand(() =>
+        recorder.withUnitId(unitId, () => recorder.Get_Track_Arm_Bitmap())
+      ));""", "arm read busy retry")
+patch("""      await safeCommand(() =>
+        recorder.withUnitId(unitId, () => recorder.Set_Track_Arm_Bitmap(desired))
+      );""", """      await busyRetry("Track arm write", () => safeCommand(() =>
+        recorder.withUnitId(unitId, () => recorder.Set_Track_Arm_Bitmap(desired))
+      ));""", "arm write busy retry")
 import re
 html, n_static = re.subn(r'(\n\s*)(<button id="trackButton(\d+)" class="trackButton")',
                          r'\1<button id="armButton\3" class="armButton" type="button">ARM</button>\1\2', html)
@@ -419,6 +440,18 @@ async function sdReadMutes() {
   if (window.sdEqRender) window.sdEqRender(eq);
   return out;
 }
+// The 788T doesn't flag a mute pressed on its front panel in the change report, so mutes are also
+// re-read on their own every 5 s (8 short reads); the full re-read with EQ and routing stays at 30 s.
+let sdMutesQuickAt = 0;
+async function sdReadMutesOnly() {
+  sdMutesQuickAt = Date.now();
+  const out = {};
+  for (let i = 1; i <= 8; i++) {
+    try { out[i] = !!(await safeCommand(() => recorder.Get_Input_Mute(i))); } catch (_) {}
+  }
+  if (window.sdMuteRender) window.sdMuteRender(out);
+  return out;
+}
 async function sdToggleMute(inputNumber, requested) {
   if (!recorder.isConnected()) return;
   try {
@@ -447,6 +480,8 @@ patch("""  if (!r || !r.data || r.data.length < 8) return;
     try { await sdReadMutes(); } catch (_) {}
     // Routing too, so each strip's MUTE mutes the input that really feeds its track.
     try { await refreshInputRoutingMatrix(); if (window.sdRefreshStripInputs) window.sdRefreshStripInputs(); if (window.sdRenderRouting) window.sdRenderRouting(); } catch (_) {}
+  } else if (Date.now() - Math.max(sdMutesLoadedAt, sdMutesQuickAt) > 5000) {
+    try { await sdReadMutesOnly(); } catch (_) {}
   }""", "mute initial load")
 patch("""    if (d[6]) await refreshAllPeakMeterArmColors();""", """    if (d[6]) { await refreshAllPeakMeterArmColors(); await sdReadMutes(); }""", "mute refresh on change")
 
