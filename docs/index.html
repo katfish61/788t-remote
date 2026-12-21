@@ -13,7 +13,7 @@ All JS inlined
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <script>if('serviceWorker' in navigator && isSecureContext)navigator.serviceWorker.register('sw.js').catch(console.warn);</script>
-<script>window.APP_VERSION="v111";window.APP_BUILD_DATE="2026-12-21";</script>
+<script>window.APP_VERSION="v112";window.APP_BUILD_DATE="2026-12-21";</script>
 <script>(function(){var ok=true;try{new Function("class A{static x=1};var a=null;return a?.b??1;")();if(typeof WritableStream==="undefined")ok=false;}catch(e){ok=false;}
 if(ok)return;var m=/OS (\d+)_(\d+)/.exec(navigator.userAgent);var v=m?(" (this one is on iOS "+m[1]+"."+m[2]+")"):"";
 document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;z-index:999999;background:#111;color:#fff;font:22px Arial,sans-serif;padding:8%;text-align:center";
@@ -5125,7 +5125,7 @@ z-index:50;
 ">
 788T Controller v0.3 "Maverick," 2026 Joe Origlieri <br> Feel free to modify this and use it however you want, I have no rights to any of it.<br>I feel the need!
 <br><br>Tablet (WebUSB), Raspberry Pi Wi-Fi bridge, SD Remote-style layout and Sound Report added by Keith Tunney, 2026.
-<br><b>788T Remote v111</b>, built 2026-12-21 &middot; github.com/katfish61/788t-remote
+<br><b>788T Remote v112</b>, built 2026-12-21 &middot; github.com/katfish61/788t-remote
 <br>Free to use. Like it? <a href="https://paypal.me/keithtunney" target="_blank" rel="noopener" style="color:#6cf">Contribute with PayPal</a>
 </div>
 
@@ -8518,8 +8518,8 @@ async function sdReadMutes() {
   if (window.sdEqRender) window.sdEqRender(eq);
   return out;
 }
-// The 788T doesn't flag a mute pressed on its front panel in the change report, so mutes are also
-// re-read on their own every 5 s (8 short reads); the full re-read with EQ and routing stays at 30 s.
+// The 788T doesn't flag a mute (or arm) pressed on its front panel in the change report, so mutes and arming
+// are also re-read on their own every 5 s (8 short reads); the full re-read with EQ and routing stays at 30 s.
 let sdMutesQuickAt = 0;
 async function sdReadMutesOnly() {
   sdMutesQuickAt = Date.now();
@@ -8528,6 +8528,15 @@ async function sdReadMutesOnly() {
     try { out[i] = !!(await safeCommand(() => recorder.Get_Input_Mute(i))); } catch (_) {}
   }
   if (window.sdMuteRender) window.sdMuteRender(out);
+  // Arming on the 788T's front panel isn't flagged either (seen on a user's 788T, 2026-12-21): read the arm
+  // bitmap too. One quiet read per unit; if it fails (Busy), the buttons keep their state until next time.
+  for (const unitId of getSelectedCLinkUnitIds()) {
+    if (!isCLinkUnitAvailable(unitId)) continue;
+    try {
+      const arms = await safeCommand(() => recorder.withUnitId(unitId, () => recorder.Get_Track_Arm_Bitmap()));
+      if (arms && arms.length) for (let t = 1; t <= 12; t++) updatePeakMeterColorForUnit(unitId, t, !!arms[t - 1]);
+    } catch (_) {}
+  }
   return out;
 }
 async function sdToggleMute(inputNumber, requested) {

@@ -440,8 +440,8 @@ async function sdReadMutes() {
   if (window.sdEqRender) window.sdEqRender(eq);
   return out;
 }
-// The 788T doesn't flag a mute pressed on its front panel in the change report, so mutes are also
-// re-read on their own every 5 s (8 short reads); the full re-read with EQ and routing stays at 30 s.
+// The 788T doesn't flag a mute (or arm) pressed on its front panel in the change report, so mutes and arming
+// are also re-read on their own every 5 s (8 short reads); the full re-read with EQ and routing stays at 30 s.
 let sdMutesQuickAt = 0;
 async function sdReadMutesOnly() {
   sdMutesQuickAt = Date.now();
@@ -450,6 +450,15 @@ async function sdReadMutesOnly() {
     try { out[i] = !!(await safeCommand(() => recorder.Get_Input_Mute(i))); } catch (_) {}
   }
   if (window.sdMuteRender) window.sdMuteRender(out);
+  // Arming on the 788T's front panel isn't flagged either (seen on a user's 788T, 2026-12-21): read the arm
+  // bitmap too. One quiet read per unit; if it fails (Busy), the buttons keep their state until next time.
+  for (const unitId of getSelectedCLinkUnitIds()) {
+    if (!isCLinkUnitAvailable(unitId)) continue;
+    try {
+      const arms = await safeCommand(() => recorder.withUnitId(unitId, () => recorder.Get_Track_Arm_Bitmap()));
+      if (arms && arms.length) for (let t = 1; t <= 12; t++) updatePeakMeterColorForUnit(unitId, t, !!arms[t - 1]);
+    } catch (_) {}
+  }
   return out;
 }
 async function sdToggleMute(inputNumber, requested) {
