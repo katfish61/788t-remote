@@ -125,6 +125,12 @@ patch("""      await safeCommand(() =>
       );""", """      await busyRetry("Track arm write", () => safeCommand(() =>
         recorder.withUnitId(unitId, () => recorder.Set_Track_Arm_Bitmap(desired))
       ));""", "arm write busy retry")
+# A failed arm read-back (e.g. the 788T stays Busy) used to show every track as disarmed, so the ARM buttons all
+# went off though the 788T was still armed (a user's report, 2026-12-21). Keep the last known state instead.
+patch("""      log("U" + unitId + " track arm refresh failed:", e.message || e);
+      for (let trackNumber = 1; trackNumber <= 12; trackNumber++) {
+        updatePeakMeterColorForUnit(unitId, trackNumber, false);
+      }""", """      log("U" + unitId + " track arm refresh failed (ARM buttons keep their last state):", e.message || e);""", "keep arm state on a failed read")
 import re
 html, n_static = re.subn(r'(\n\s*)(<button id="trackButton(\d+)" class="trackButton")',
                          r'\1<button id="armButton\3" class="armButton" type="button">ARM</button>\1\2', html)
