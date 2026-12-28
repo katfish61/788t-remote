@@ -13,7 +13,7 @@ All JS inlined
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <script>if('serviceWorker' in navigator && isSecureContext)navigator.serviceWorker.register('sw.js').catch(console.warn);</script>
-<script>window.APP_VERSION="v113";window.APP_BUILD_DATE="2026-12-21";</script>
+<script>window.APP_VERSION="v117";window.APP_BUILD_DATE="2026-12-28";</script>
 <script>(function(){var ok=true;try{new Function("class A{static x=1};var a=null;return a?.b??1;")();if(typeof WritableStream==="undefined")ok=false;}catch(e){ok=false;}
 if(ok)return;var m=/OS (\d+)_(\d+)/.exec(navigator.userAgent);var v=m?(" (this one is on iOS "+m[1]+"."+m[2]+")"):"";
 document.addEventListener("DOMContentLoaded",function(){var d=document.createElement("div");d.style.cssText="position:fixed;left:0;top:0;right:0;bottom:0;z-index:999999;background:#111;color:#fff;font:22px Arial,sans-serif;padding:8%;text-align:center";
@@ -1187,11 +1187,29 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
   const probe = document.createElement("div");
   probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:100vh;visibility:hidden;pointer-events:none";
 
+  // The on-screen keyboard also makes the visible area shorter. Don't shrink the page for it (the boxes being typed
+  // in became tiny on an iPhone): keep the size while a text field has the focus and until the keyboard is away.
+  let editEndedAt = 0, fitW = 0;
+  const typing = () => {
+    const a = document.activeElement;
+    return !!a && (a.tagName === "TEXTAREA" || a.isContentEditable ||
+      (a.tagName === "INPUT" && !/^(button|checkbox|radio|range|file|submit|color)$/.test(a.type)));
+  };
+  document.addEventListener("focusout", () => { editEndedAt = Date.now(); setTimeout(() => {
+    if (typing()) return;
+    if (window.visualViewport && visualViewport.offsetTop > 1) window.scrollTo(0, 0);  // iOS can leave the page pushed up
+    fit();
+  }, 700); });
+
   function fit() {
     if (!document.body) return;
+    const keyboard = typing() || Date.now() - editEndedAt < 600;
+    const w = window.visualViewport ? visualViewport.width : innerWidth;
+    if (keyboard && Math.abs(w - fitW) < 2) return;
+    fitW = w;
     if (!probe.isConnected) document.documentElement.appendChild(probe);
     const vhPx = probe.getBoundingClientRect().height;          // what the layout thinks 100vh is
-    const visH = window.visualViewport ? visualViewport.height : innerHeight;
+    const visH = window.visualViewport && !keyboard ? visualViewport.height : innerHeight;  // turned while typing: ignore the keyboard
     const visW = window.visualViewport ? visualViewport.width : innerWidth;
     let scale = forced || visH / vhPx;
     const b = document.body.style;
@@ -1390,10 +1408,11 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
         if (e.key === "Escape") { input.value = cardState[idx][input.dataset.field]; input.dataset.cancel = "1"; input.blur(); }
       });
       input.addEventListener("input", () => {
-        // Next take: a new scene starts at take 1 (as the original popup did).
+        // Next take: a new scene starts at take 1 only if the 788T's Take Reset Mode says so. This is a preview from
+        // the last reading; sdWriteTakeFields reads the setting again when it saves.
         if (idx === 1 && input.dataset.field === "scene") {
           const takeInput = $("sdCard1_take");
-          if (input.value.trim() !== cardState[1].scene) { if (!takeInput.dataset.userSet) takeInput.value = "1"; }
+          if (input.value.trim() !== cardState[1].scene) { if (!takeInput.dataset.userSet && window.__788takeResets === true) takeInput.value = "1"; }
           else if (!takeInput.dataset.userSet) takeInput.value = cardState[1].take;
         }
         if (input.dataset.field === "take") input.dataset.userSet = "1";
@@ -1409,6 +1428,7 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     const inputs = ["scene", "take", "notes"].map((f) => $("sdCard" + idx + "_" + f));
     const cancelled = inputs.some((i) => i.dataset.cancel);
     const vals = Object.fromEntries(inputs.map((i) => [i.dataset.field, i.value.trim()]));
+    const takeAuto = !inputs[1].dataset.userSet;  // the take wasn't typed: the 788T's Take Reset Mode decides it
     for (const i of inputs) { delete i.dataset.editing; delete i.dataset.cancel; delete i.dataset.userSet; }
     const st = cardState[idx];
     if (cancelled) { fillCard(idx); return; }
@@ -1416,7 +1436,7 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
     const notesChanged = vals.notes !== st.notes;
     if (!window.sdWriteTakeFields || (!sceneTakeChanged && !notesChanged)) { fillCard(idx); return; }
     card.classList.add("saving");
-    if (sceneTakeChanged) await window.sdWriteTakeFields(idx, "sceneTake", { scene: vals.scene, take: vals.take, originalScene: st.scene, originalTake: st.take });
+    if (sceneTakeChanged) await window.sdWriteTakeFields(idx, "sceneTake", { scene: vals.scene, take: vals.take, takeAuto, originalScene: st.scene, originalTake: st.take });
     if (notesChanged) await window.sdWriteTakeFields(idx, "notes", { notes: vals.notes });
     card.classList.remove("saving");
   }
@@ -5125,7 +5145,7 @@ z-index:50;
 ">
 788T Controller v0.3 "Maverick," 2026 Joe Origlieri <br> Feel free to modify this and use it however you want, I have no rights to any of it.<br>I feel the need!
 <br><br>Tablet (WebUSB), Raspberry Pi Wi-Fi bridge, SD Remote-style layout and Sound Report added by Keith Tunney, 2026.
-<br><b>788T Remote v113</b>, built 2026-12-21 &middot; github.com/katfish61/788t-remote
+<br><b>788T Remote v117</b>, built 2026-12-28 &middot; github.com/katfish61/788t-remote
 <br>Free to use. Like it? <a href="https://paypal.me/keithtunney" target="_blank" rel="noopener" style="color:#6cf">Contribute with PayPal</a>
 </div>
 
@@ -6463,8 +6483,8 @@ class SD788T {
   async Get_Bell_Attenuation() { return await this.getByteSetting(150); }
   async Set_Bell_Attenuation(desired) { return await this.setByteSetting(150, desired); }
 
-  async Get_Take_Clear_Mode() { return await this.getEnumSetting(163, Take_Clear_Mode); }
-  async Set_Take_Clear_Mode(desired) { return await this.setEnumSetting(163, Take_Clear_Mode, desired); }
+  async Get_Take_Clear_Mode() { return await this.getEnumSetting(162, Take_Clear_Mode); }
+  async Set_Take_Clear_Mode(desired) { return await this.setEnumSetting(162, Take_Clear_Mode, desired); }
 
   async Get_AutoPower_Mode() { return await this.getEnumSetting(164, Auto_Power_Mode); }
   async Set_AutoPower_Mode(desired) { return await this.setEnumSetting(164, Auto_Power_Mode, desired); }
@@ -7354,6 +7374,7 @@ async function pollChangeReport(state) {
   changeReportFails = 0;
   if (Date.now() - sdMutesLoadedAt > 30000) {
     try { await sdReadMutes(); } catch (_) {}
+    try { await sdReadTakeResets(getActiveCLinkUnitIds()[0] ?? 0); } catch (_) {}
     // Routing too, so each strip's MUTE mutes the input that really feeds its track.
     try { await refreshInputRoutingMatrix(); if (window.sdRefreshStripInputs) window.sdRefreshStripInputs(); if (window.sdRenderRouting) window.sdRenderRouting(); } catch (_) {}
   } else if (Date.now() - Math.max(sdMutesLoadedAt, sdMutesQuickAt) > 5000) {
@@ -7364,7 +7385,7 @@ async function pollChangeReport(state) {
   log("788T change report:", Array.from(d).map((x) => x.toString(16).padStart(2, "0")).join(" "));
   try {
     if (d[1]) await refreshAllTakeButtonsWithBusyRetry();
-    if (d[6]) { await refreshAllPeakMeterArmColors(); await sdReadMutes(); }
+    if (d[6]) { await refreshAllPeakMeterArmColors(); await sdReadMutes(); try { await sdReadTakeResets(getActiveCLinkUnitIds()[0] ?? 0); } catch (_) {} }
     if (d[6]) await refreshLimitersIfShown();
     const inputsTab = document.getElementById("inputs"), routingTab = document.getElementById("routing");
     const routingShown = (inputsTab && inputsTab.classList.contains("active")) || (routingTab && routingTab.classList.contains("active"));
@@ -8957,6 +8978,7 @@ async function setTakeSceneTakeOnUnit(unitId, takeIndex, newScene, newTake, orig
       const okTake = await setTakeTakeNumberVerified(takeIndex, desiredTake);
       if (!okTake) throw new Error("take write did not verify");
     }
+    if (Number(takeIndex) === 1 && desiredScene !== baseOriginalScene) await sdEnsureNextTake(desiredTake);
 
     return true;
   });
@@ -8966,6 +8988,37 @@ async function setTakeSceneTakeOnAllCLinkUnits(takeIndex, newScene, newTake, ori
   await runForAllCLinkUnits("Take metadata", async (unitId) => {
     return await setTakeSceneTakeOnUnit(unitId, takeIndex, newScene, newTake, originalScene, originalTake);
   });
+}
+
+// Does a new scene start at take 1? The 788T's own Rec: Take Reset Mode (setting 162) decides: On Scene Change or
+// Both = yes; Never or On New Daily Folder = the take number carries on. Throws if the 788T doesn't answer, so
+// nothing is written on a guess. The last answer is kept for the take fields' preview.
+async function sdReadTakeResets(unitId) {
+  const mode = await retryRecoverableOperation("Take Reset Mode read",
+    () => safeCommand(() => recorder.withUnitId(unitId, () => recorder.Get_Take_Clear_Mode())), 8, 250, 0);
+  const known = { Never: false, On_New_Daily_Folder: false, On_Scene_Change: true, On_Both: true };
+  if (!(mode in known)) throw new Error("unknown Take Reset Mode: " + mode);
+  window.__788takeResets = known[mode];
+  window.__788takeResetMode = mode.replace(/_/g, " ");
+  log("Take Reset Mode (setting 162):", mode);
+  return known[mode];
+}
+
+// The 788T can change the take number itself when a scene is written over C.Link, so after a scene write the Next
+// take is read back and put right if it isn't the wanted one (inside withUnitId).
+async function sdEnsureNextTake(wanted) {
+  const read = () => retryRecoverableOperation("Next take read",
+    () => safeCommand(() => recorder.Get_Take_TakeNumber(1)), 8, 250, 0);
+  const same = (a, b) => String(a).trim() === String(b).trim() || (/^\s*\d+\s*$/.test(a) && /^\s*\d+\s*$/.test(b) && Number(a) === Number(b));
+  for (let i = 0; i < 2; i++) {
+    const now = await read();
+    if (same(now, wanted)) return true;
+    log("After the scene write the 788T has take", now, "- writing", wanted);
+    if (!(await setTakeTakeNumberVerified(1, wanted))) throw new Error("take write did not verify");
+  }
+  const now = await read();
+  if (!same(now, wanted)) throw new Error("the 788T changed the take to " + now + " (wanted " + wanted + ")");
+  return true;
 }
 
 // Inline write from the take cards. field: "sceneTake" (scene + take) or "notes".
@@ -8981,12 +9034,17 @@ async function sdWriteTakeFields(takeIndex, field, values) {
           return true;
         }));
       } else {
-        await setTakeSceneTakeOnAllCLinkUnits(takeIndex, String(values.scene ?? ""), String(values.take ?? ""),
+        let take = String(values.take ?? "");
+        // Next take, new scene, take not typed: back to 1 only if the 788T's Take Reset Mode says so.
+        if (takeIndex === 1 && values.takeAuto)
+          take = values.scene !== values.originalScene && await sdReadTakeResets(getActiveCLinkUnitIds()[0] ?? 0) ? "1" : String(values.originalTake ?? "");
+        await setTakeSceneTakeOnAllCLinkUnits(takeIndex, String(values.scene ?? ""), take,
           String(values.originalScene ?? ""), String(values.originalTake ?? ""));
       }
       ok = true;
       await updateOneTakeButtonFromDeviceWithRetry(takeIndex);
-      setText("statusText", (takeIndex === 1 ? "Next" : "Current") + " take updated.");
+      setText("statusText", (takeIndex === 1 ? "Next" : "Current") + " take updated." +
+        (takeIndex === 1 && field === "sceneTake" && values.takeAuto && values.scene !== values.originalScene ? " 788T Take Reset Mode: " + window.__788takeResetMode + "." : ""));
     });
   } catch (e) {
     const msg = e.message || e;
@@ -9102,6 +9160,7 @@ function handleTakeSceneChanged() {
   if (
     newScene !== "" &&
     newScene !== originalScene &&
+    window.__788takeResets === true &&
     !editingTakeSceneAutoTakeApplied
   ) {
     takeInput.value = "1";
@@ -9418,12 +9477,12 @@ function takeBrowserEditNext() {
     <div class="tdBar" style="margin-top:1.4vh">
       <button class="takeBrowserActionButton tnSave" onclick="takeBrowserSaveNext()">SAVE</button>
       <button class="takeBrowserActionButton" onclick="takeBrowserBack()">CANCEL</button>
-      <span class="tdHint" id="tnMsg">A new scene starts at take 1.</span>
+      <span class="tdHint" id="tnMsg">With a new scene, the take follows the 788T's Take Reset Mode.</span>
     </div>`;
   const scene = document.getElementById("tnScene"), take = document.getElementById("tnTake");
   let takeSet = false;
-  take.addEventListener("input", () => { takeSet = true; });
-  scene.addEventListener("input", () => { if (!takeSet) take.value = scene.value.trim() !== st.scene ? "1" : st.take; });
+  take.addEventListener("input", () => { takeSet = true; take.dataset.userSet = "1"; });
+  scene.addEventListener("input", () => { if (!takeSet) take.value = scene.value.trim() !== st.scene && window.__788takeResets === true ? "1" : st.take; });
   const tb = document.querySelector(".takeBrowser");
   if (tb) tb.classList.add("tbDetail");
   details.scrollTop = 0;
@@ -9495,7 +9554,7 @@ async function takeBrowserSaveNext() {
   msg.textContent = "Saving…";
   let ok = true;
   if (v.scene !== st.scene || v.take !== st.take)
-    ok = await sdWriteTakeFields(1, "sceneTake", { scene: v.scene, take: v.take, originalScene: st.scene, originalTake: st.take });
+    ok = await sdWriteTakeFields(1, "sceneTake", { scene: v.scene, take: v.take, takeAuto: !document.getElementById("tnTake").dataset.userSet, originalScene: st.scene, originalTake: st.take });
   if (ok && v.notes !== st.notes) ok = await sdWriteTakeFields(1, "notes", { notes: v.notes });
   if (!ok) { msg.textContent = "Didn't save: see the status line at the bottom."; return; }
   msg.textContent = "Saved.";
@@ -14295,8 +14354,11 @@ async function letterUpOneCLinkUnit(unitId) {
       throw new Error("unknown scene increment mode: " + mode);
     }
 
+    const takeResets = await sdReadTakeResets(unitId);
+    const takeBefore = await safeCommand(() => recorder.Get_Take_TakeNumber(1));
     const okScene = await setTakeSceneNumberVerified(1, sceneNumberForCLinkUnit(newScene, unitId));
     if (!okScene) throw new Error("scene write did not verify");
+    if (!takeResets) return await sdEnsureNextTake(takeBefore);
 
     const okTake = await setTakeTakeNumberVerified(1, takeNumberForCLinkUnit("1", unitId));
     if (!okTake) throw new Error("take write did not verify");

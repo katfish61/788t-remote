@@ -322,7 +322,38 @@ patch("""    const sep = await getSceneTakeSeparator();
       sep: sep,
       error: null
     };""", "take card notes read")
-patch("""async function editTakeSceneTake(takeIndex) {""", """// Inline write from the take cards. field: "sceneTake" (scene + take) or "notes".
+patch("""async function editTakeSceneTake(takeIndex) {""", """// Does a new scene start at take 1? The 788T's own Rec: Take Reset Mode (setting 162) decides: On Scene Change or
+// Both = yes; Never or On New Daily Folder = the take number carries on. Throws if the 788T doesn't answer, so
+// nothing is written on a guess. The last answer is kept for the take fields' preview.
+async function sdReadTakeResets(unitId) {
+  const mode = await retryRecoverableOperation("Take Reset Mode read",
+    () => safeCommand(() => recorder.withUnitId(unitId, () => recorder.Get_Take_Clear_Mode())), 8, 250, 0);
+  const known = { Never: false, On_New_Daily_Folder: false, On_Scene_Change: true, On_Both: true };
+  if (!(mode in known)) throw new Error("unknown Take Reset Mode: " + mode);
+  window.__788takeResets = known[mode];
+  window.__788takeResetMode = mode.replace(/_/g, " ");
+  log("Take Reset Mode (setting 162):", mode);
+  return known[mode];
+}
+
+// The 788T can change the take number itself when a scene is written over C.Link, so after a scene write the Next
+// take is read back and put right if it isn't the wanted one (inside withUnitId).
+async function sdEnsureNextTake(wanted) {
+  const read = () => retryRecoverableOperation("Next take read",
+    () => safeCommand(() => recorder.Get_Take_TakeNumber(1)), 8, 250, 0);
+  const same = (a, b) => String(a).trim() === String(b).trim() || (/^\\s*\\d+\\s*$/.test(a) && /^\\s*\\d+\\s*$/.test(b) && Number(a) === Number(b));
+  for (let i = 0; i < 2; i++) {
+    const now = await read();
+    if (same(now, wanted)) return true;
+    log("After the scene write the 788T has take", now, "- writing", wanted);
+    if (!(await setTakeTakeNumberVerified(1, wanted))) throw new Error("take write did not verify");
+  }
+  const now = await read();
+  if (!same(now, wanted)) throw new Error("the 788T changed the take to " + now + " (wanted " + wanted + ")");
+  return true;
+}
+
+// Inline write from the take cards. field: "sceneTake" (scene + take) or "notes".
 async function sdWriteTakeFields(takeIndex, field, values) {
   if (!recorder.isConnected()) { setText("statusText", "Connect first."); return false; }
   let ok = false;
@@ -335,12 +366,17 @@ async function sdWriteTakeFields(takeIndex, field, values) {
           return true;
         }));
       } else {
-        await setTakeSceneTakeOnAllCLinkUnits(takeIndex, String(values.scene ?? ""), String(values.take ?? ""),
+        let take = String(values.take ?? "");
+        // Next take, new scene, take not typed: back to 1 only if the 788T's Take Reset Mode says so.
+        if (takeIndex === 1 && values.takeAuto)
+          take = values.scene !== values.originalScene && await sdReadTakeResets(getActiveCLinkUnitIds()[0] ?? 0) ? "1" : String(values.originalTake ?? "");
+        await setTakeSceneTakeOnAllCLinkUnits(takeIndex, String(values.scene ?? ""), take,
           String(values.originalScene ?? ""), String(values.originalTake ?? ""));
       }
       ok = true;
       await updateOneTakeButtonFromDeviceWithRetry(takeIndex);
-      setText("statusText", (takeIndex === 1 ? "Next" : "Current") + " take updated.");
+      setText("statusText", (takeIndex === 1 ? "Next" : "Current") + " take updated." +
+        (takeIndex === 1 && field === "sceneTake" && values.takeAuto && values.scene !== values.originalScene ? " 788T Take Reset Mode: " + window.__788takeResetMode + "." : ""));
     });
   } catch (e) {
     const msg = e.message || e;
@@ -493,12 +529,13 @@ patch("""  if (!r || !r.data || r.data.length < 8) return;
   changeReportFails = 0;
   if (Date.now() - sdMutesLoadedAt > 30000) {
     try { await sdReadMutes(); } catch (_) {}
+    try { await sdReadTakeResets(getActiveCLinkUnitIds()[0] ?? 0); } catch (_) {}
     // Routing too, so each strip's MUTE mutes the input that really feeds its track.
     try { await refreshInputRoutingMatrix(); if (window.sdRefreshStripInputs) window.sdRefreshStripInputs(); if (window.sdRenderRouting) window.sdRenderRouting(); } catch (_) {}
   } else if (Date.now() - Math.max(sdMutesLoadedAt, sdMutesQuickAt) > 5000) {
     try { await sdReadMutesOnly(); } catch (_) {}
   }""", "mute initial load")
-patch("""    if (d[6]) await refreshAllPeakMeterArmColors();""", """    if (d[6]) { await refreshAllPeakMeterArmColors(); await sdReadMutes(); }""", "mute refresh on change")
+patch("""    if (d[6]) await refreshAllPeakMeterArmColors();""", """    if (d[6]) { await refreshAllPeakMeterArmColors(); await sdReadMutes(); try { await sdReadTakeResets(getActiveCLinkUnitIds()[0] ?? 0); } catch (_) {} }""", "mute refresh on change")
 
 # The letter box at the bottom of each strip opens the fat channel in the new
 # layout (tablet.js); the original's page-level rename handler stands aside
@@ -527,6 +564,35 @@ patch("""function getNextNumericScene(sceneText) {
   if (!m) return scene;
   return m[1] + String(Number(m[2]) + 1).padStart(m[2].length, "0");
 }""", "numeric slate up keeps the scene")
+
+# Rec: Take Reset Mode is setting 162; the library reads 163, which never changes. Found with the read-only scan on a
+# real 788T (2026-12-28): Never 0, On Scene Change 1, On New Daily Folder 2, Both 3.
+patch("this.getEnumSetting(163, Take_Clear_Mode)", "this.getEnumSetting(162, Take_Clear_Mode)", "Take Reset Mode read")
+patch("this.setEnumSetting(163, Take_Clear_Mode, desired)", "this.setEnumSetting(162, Take_Clear_Mode, desired)", "Take Reset Mode write")
+# Slate up set the take to 1 every time; it now follows the 788T's Take Reset Mode too. The setting is read before
+# anything is written, so a failed read changes nothing.
+patch('''    const okScene = await setTakeSceneNumberVerified(1, sceneNumberForCLinkUnit(newScene, unitId));
+    if (!okScene) throw new Error("scene write did not verify");
+''', '''    const takeResets = await sdReadTakeResets(unitId);
+    const takeBefore = await safeCommand(() => recorder.Get_Take_TakeNumber(1));
+    const okScene = await setTakeSceneNumberVerified(1, sceneNumberForCLinkUnit(newScene, unitId));
+    if (!okScene) throw new Error("scene write did not verify");
+    if (!takeResets) return await sdEnsureNextTake(takeBefore);
+''', "slate up follows Take Reset Mode")
+patch('''    if (Number(unitId) > 0 || desiredTake !== baseOriginalTake) {
+      const okTake = await setTakeTakeNumberVerified(takeIndex, desiredTake);
+      if (!okTake) throw new Error("take write did not verify");
+    }
+''', '''    if (Number(unitId) > 0 || desiredTake !== baseOriginalTake) {
+      const okTake = await setTakeTakeNumberVerified(takeIndex, desiredTake);
+      if (!okTake) throw new Error("take write did not verify");
+    }
+    if (Number(takeIndex) === 1 && desiredScene !== baseOriginalScene) await sdEnsureNextTake(desiredTake);
+''', "take put right after a scene write")
+patch('''    newScene !== originalScene &&
+    !editingTakeSceneAutoTakeApplied''', '''    newScene !== originalScene &&
+    window.__788takeResets === true &&
+    !editingTakeSceneAutoTakeApplied''', "classic popup follows Take Reset Mode")
 
 # The Letter Up button is called Slate up now (clapperboard icon): rename its
 # dialog and messages, and explain the "disabled" case.
@@ -837,12 +903,12 @@ function takeBrowserEditNext() {
     <div class="tdBar" style="margin-top:1.4vh">
       <button class="takeBrowserActionButton tnSave" onclick="takeBrowserSaveNext()">SAVE</button>
       <button class="takeBrowserActionButton" onclick="takeBrowserBack()">CANCEL</button>
-      <span class="tdHint" id="tnMsg">A new scene starts at take 1.</span>
+      <span class="tdHint" id="tnMsg">With a new scene, the take follows the 788T's Take Reset Mode.</span>
     </div>`;
   const scene = document.getElementById("tnScene"), take = document.getElementById("tnTake");
   let takeSet = false;
-  take.addEventListener("input", () => { takeSet = true; });
-  scene.addEventListener("input", () => { if (!takeSet) take.value = scene.value.trim() !== st.scene ? "1" : st.take; });
+  take.addEventListener("input", () => { takeSet = true; take.dataset.userSet = "1"; });
+  scene.addEventListener("input", () => { if (!takeSet) take.value = scene.value.trim() !== st.scene && window.__788takeResets === true ? "1" : st.take; });
   const tb = document.querySelector(".takeBrowser");
   if (tb) tb.classList.add("tbDetail");
   details.scrollTop = 0;
@@ -914,7 +980,7 @@ async function takeBrowserSaveNext() {
   msg.textContent = "Saving…";
   let ok = true;
   if (v.scene !== st.scene || v.take !== st.take)
-    ok = await sdWriteTakeFields(1, "sceneTake", { scene: v.scene, take: v.take, originalScene: st.scene, originalTake: st.take });
+    ok = await sdWriteTakeFields(1, "sceneTake", { scene: v.scene, take: v.take, takeAuto: !document.getElementById("tnTake").dataset.userSet, originalScene: st.scene, originalTake: st.take });
   if (ok && v.notes !== st.notes) ok = await sdWriteTakeFields(1, "notes", { notes: v.notes });
   if (!ok) { msg.textContent = "Didn't save: see the status line at the bottom."; return; }
   msg.textContent = "Saved.";

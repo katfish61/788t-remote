@@ -26,11 +26,29 @@
   const probe = document.createElement("div");
   probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:100vh;visibility:hidden;pointer-events:none";
 
+  // The on-screen keyboard also makes the visible area shorter. Don't shrink the page for it (the boxes being typed
+  // in became tiny on an iPhone): keep the size while a text field has the focus and until the keyboard is away.
+  let editEndedAt = 0, fitW = 0;
+  const typing = () => {
+    const a = document.activeElement;
+    return !!a && (a.tagName === "TEXTAREA" || a.isContentEditable ||
+      (a.tagName === "INPUT" && !/^(button|checkbox|radio|range|file|submit|color)$/.test(a.type)));
+  };
+  document.addEventListener("focusout", () => { editEndedAt = Date.now(); setTimeout(() => {
+    if (typing()) return;
+    if (window.visualViewport && visualViewport.offsetTop > 1) window.scrollTo(0, 0);  // iOS can leave the page pushed up
+    fit();
+  }, 700); });
+
   function fit() {
     if (!document.body) return;
+    const keyboard = typing() || Date.now() - editEndedAt < 600;
+    const w = window.visualViewport ? visualViewport.width : innerWidth;
+    if (keyboard && Math.abs(w - fitW) < 2) return;
+    fitW = w;
     if (!probe.isConnected) document.documentElement.appendChild(probe);
     const vhPx = probe.getBoundingClientRect().height;          // what the layout thinks 100vh is
-    const visH = window.visualViewport ? visualViewport.height : innerHeight;
+    const visH = window.visualViewport && !keyboard ? visualViewport.height : innerHeight;  // turned while typing: ignore the keyboard
     const visW = window.visualViewport ? visualViewport.width : innerWidth;
     let scale = forced || visH / vhPx;
     const b = document.body.style;
@@ -229,10 +247,11 @@
         if (e.key === "Escape") { input.value = cardState[idx][input.dataset.field]; input.dataset.cancel = "1"; input.blur(); }
       });
       input.addEventListener("input", () => {
-        // Next take: a new scene starts at take 1 (as the original popup did).
+        // Next take: a new scene starts at take 1 only if the 788T's Take Reset Mode says so. This is a preview from
+        // the last reading; sdWriteTakeFields reads the setting again when it saves.
         if (idx === 1 && input.dataset.field === "scene") {
           const takeInput = $("sdCard1_take");
-          if (input.value.trim() !== cardState[1].scene) { if (!takeInput.dataset.userSet) takeInput.value = "1"; }
+          if (input.value.trim() !== cardState[1].scene) { if (!takeInput.dataset.userSet && window.__788takeResets === true) takeInput.value = "1"; }
           else if (!takeInput.dataset.userSet) takeInput.value = cardState[1].take;
         }
         if (input.dataset.field === "take") input.dataset.userSet = "1";
@@ -248,6 +267,7 @@
     const inputs = ["scene", "take", "notes"].map((f) => $("sdCard" + idx + "_" + f));
     const cancelled = inputs.some((i) => i.dataset.cancel);
     const vals = Object.fromEntries(inputs.map((i) => [i.dataset.field, i.value.trim()]));
+    const takeAuto = !inputs[1].dataset.userSet;  // the take wasn't typed: the 788T's Take Reset Mode decides it
     for (const i of inputs) { delete i.dataset.editing; delete i.dataset.cancel; delete i.dataset.userSet; }
     const st = cardState[idx];
     if (cancelled) { fillCard(idx); return; }
@@ -255,7 +275,7 @@
     const notesChanged = vals.notes !== st.notes;
     if (!window.sdWriteTakeFields || (!sceneTakeChanged && !notesChanged)) { fillCard(idx); return; }
     card.classList.add("saving");
-    if (sceneTakeChanged) await window.sdWriteTakeFields(idx, "sceneTake", { scene: vals.scene, take: vals.take, originalScene: st.scene, originalTake: st.take });
+    if (sceneTakeChanged) await window.sdWriteTakeFields(idx, "sceneTake", { scene: vals.scene, take: vals.take, takeAuto, originalScene: st.scene, originalTake: st.take });
     if (notesChanged) await window.sdWriteTakeFields(idx, "notes", { notes: vals.notes });
     card.classList.remove("saving");
   }

@@ -67,10 +67,10 @@
     panel.id = "fsPanel";
     panel.innerHTML = `
       <h2>Settings scan (read-only)</h2>
-      <p>Finds which setting holds <b>Timecode Mode</b>. 1. Note the 788T's current Timecode Mode, then tap <b>Scan</b>.
-         2. On the 788T change Timecode Mode to <b>Free Run</b>, tap <b>Scan</b>. 3. Change it to <b>Record Run</b>, tap <b>Scan</b>.
-         4. Put it back to how it was, tap <b>Scan</b>. Then tap <b>Copy results</b> (or take a screenshot) and send them.
-         This only reads; it never changes the recorder. Do it while not recording, and leave everything else alone. Each scan takes about 20–40 seconds.</p>
+      <p>Finds which setting holds <b>Rec: Take Reset Mode</b>. Set it on the 788T, then tap <b>Scan</b>, once for each:
+         1. <b>Never</b>, 2. <b>On Scene Change</b>, 3. <b>On New Daily Folder</b>, 4. <b>Both</b>, 5. <b>Never</b> again.
+         Then tap <b>Copy results</b> (or take a screenshot) and send them.
+         This only reads; it never changes the recorder. Do it while stopped, and leave everything else alone. Each scan takes about 20–40 seconds.</p>
       <button class="primary" id="fsScan">Scan</button>
       <button id="fsCopy">Copy results</button>
       <button id="fsReset">Start over</button>
@@ -121,7 +121,7 @@
       scans.push({ label: "Scan " + (scans.length + 1), at: new Date(), values });
       const existing = [...values.values()].filter((v) => v !== null).length;
       status(`Scan ${scans.length} done in ${Math.round((Date.now() - t0) / 1000)} s: ${existing} settings answered.`
-        + (scans.length === 1 ? " Now change Timecode Mode on the 788T and scan again." : ""));
+        + (scans.length === 1 ? " Now change Take Reset Mode on the 788T and scan again." : ""));
       render();
     } catch (e) {
       status("Scan failed: " + (e.message || e));
@@ -136,7 +136,7 @@
     for (let id = 0; id <= MAX_ID; id++) {
       const vals = scans.map((s) => s.values.get(id));
       if (vals.some((v) => v === "ERR")) continue;
-      if (new Set(vals).size > 1) ids.push(id);
+      if (id === 163 || new Set(vals).size > 1) ids.push(id);  // 163: the library's Take_Clear_Mode, always shown
     }
     return ids;
   }
@@ -160,7 +160,7 @@
 
   function render() {
     const rows = rowsData();
-    if (scans.length < 2) { $("fsTable").innerHTML = scans.length ? "<p>One scan saved. Change Timecode Mode on the 788T and scan again.</p>" : ""; return; }
+    if (scans.length < 2) { $("fsTable").innerHTML = scans.length ? "<p>One scan saved. Change Take Reset Mode on the 788T and scan again.</p>" : ""; return; }
     if (!rows.length) { $("fsTable").innerHTML = "<p>No settings changed between scans.</p>"; return; }
     $("fsTable").innerHTML = `<table><thead><tr><th>Slot</th><th>Known as</th>${scans.map((s) => `<th>${esc(s.label)}</th>`).join("")}</tr></thead><tbody>${
       rows.map((r) => `<tr><td>${r.id}</td><td>${esc(r.name)}</td>${r.vals.map((v, i) =>
