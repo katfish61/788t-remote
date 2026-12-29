@@ -252,7 +252,7 @@ patch("""I have no rights to any of it.<br>I feel the need!
 """, """I have no rights to any of it.<br>I feel the need!
 <br><br>Tablet (WebUSB), Raspberry Pi Wi-Fi bridge, SD Remote-style layout and Sound Report added by Keith Tunney, 2026.
 <br><b>788T Remote """ + APP_VERSION + """</b>, built """ + BUILD_DATE + """ &middot; github.com/katfish61/788t-remote
-<br>Free to use. Like it? <a href="https://paypal.me/keithtunney" target="_blank" rel="noopener" style="color:#6cf">Contribute with PayPal</a>
+<br>Free to use. Like it?<br><button type="button" id="ppOpen">Contribute with PayPal</button>
 """, "credit line")
 
 # Playback HP mode (setting 149) is off by one in the original: it sent the mode
@@ -1060,6 +1060,8 @@ hook = ("\nwindow.__788 = { " + ", ".join(expose) + " };\n"
 html = html[:mod_end] + hook + html[mod_end:]
 body_end = html.rindex("</body>")
 html = html[:body_end] + f"<script>\n{read('sound-report.js')}</script>\n" + html[body_end:]
+body_end = html.rindex("</body>")
+html = html[:body_end] + f"<script>\n{read('paypal-panel.js')}</script>\n" + html[body_end:]
 if SCAN:
     body_end = html.rindex("</body>")
     html = html[:body_end] + f"<script>\n{read('fader-scan.js')}</script>\n" + html[body_end:]

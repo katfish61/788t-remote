@@ -709,3 +709,24 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 .fcNr .nrFb.danger { display: block; margin: 0.6vh 0; padding: 0.8vh 1vw; background: #4a0000; border: 2px solid #f44; border-radius: 8px;
   font: 1.8vh Arial, sans-serif; color: #fff; line-height: 1.35; }
 .fcNr .nrFb.unset { display: block; margin: 0.4vh 0; font: 1.6vh Arial, sans-serif; color: #fc6; }
+/* PayPal button and panel (System page, paypal-panel.js). The credit block ignores taps, so the button turns them back on. */
+#ppOpen { pointer-events: auto; margin-top: 0.8vh; padding: 0.8vh 18px; min-height: 40px; font: bold max(1.6vh, 13px) Arial, sans-serif;
+  color: #6cf; background: #111; border: 1px solid #6cf; border-radius: 8px; }
+#ppPanel { position: fixed; inset: 0; z-index: 100003; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.8); }
+#ppPanel.show { display: flex; }
+.ppBox { box-sizing: border-box; width: min(92vw, 520px); max-height: 96vh; overflow: auto; padding: 2vh 20px; text-align: center;
+  background: #151515; color: #ddd; border: 2px solid #888; border-radius: 12px; font: max(1.8vh, 14px)/1.35 Arial, sans-serif; }
+#ppTitle { font-weight: bold; font-size: max(2.4vh, 17px); color: #fff; }
+.ppQr { display: block; width: min(38vh, 70vw); height: min(38vh, 70vw); margin: 1.4vh auto; }
+.ppUrl { font-weight: bold; color: #6cf; user-select: text; -webkit-user-select: text; }
+.ppNote { margin: 1vh 0; }
+.ppBtns { display: flex; gap: 10px; }
+.ppBtns > * { flex: 1 1 0; box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px;
+  font: bold max(1.8vh, 14px) Arial, sans-serif; text-decoration: none; color: #fff; background: #000; border: 2px solid #777; border-radius: 8px; }
+.ppMsg { min-height: 1.35em; margin-top: 0.8vh; color: #8f8; }
+/* Portrait phone: the credit floated over the settings and under the transport buttons; put it after them instead */
+@media (orientation: portrait) and (max-width: 760px) {
+  body.sdPersistent #system.active { display: flex !important; flex-direction: column; }
+  body.sdPersistent #system.active > * { flex-shrink: 0; }
+  #publicReleaseCredit { order: 99; position: static !important; padding: 3vh 0; box-sizing: border-box; }
+}
