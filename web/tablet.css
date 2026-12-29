@@ -728,5 +728,10 @@ body.sdPersistent > #transportButtons { right: calc(0.6vw + var(--saR)); }
 @media (orientation: portrait) and (max-width: 760px) {
   body.sdPersistent #system.active { display: flex !important; flex-direction: column; }
   body.sdPersistent #system.active > * { flex-shrink: 0; }
+  #sysUnits { grid-column: 1 / -1; }  /* in the label column its long text pushed every setting off the right edge */
+  #systemSettings { padding-top: 1.6vh !important; }  /* clear of the meter scale */
+  #systemSettings .settingValueNoWrap { column-gap: 4px; }  /* MM / DD / YYYY on one line, SET below */
+  #systemSettings .systemDateTimeInput { flex: 1 1 0; min-width: 0; box-sizing: border-box; }
+  #systemSettings .systemDateTimeYearInput { flex-grow: 1.6; }
   #publicReleaseCredit { order: 99; position: static !important; padding: 3vh 0; box-sizing: border-box; }
 }
